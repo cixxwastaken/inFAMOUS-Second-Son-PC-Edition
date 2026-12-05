@@ -1,0 +1,9 @@
+{
+    "name": "LaserBeamTest",
+    "version": "0.3",
+    "author": "SecondSonPC",
+    "description": "Experiment: neon's LaserHeavy (missile button) is created as the cut LaserBeam power instead. Switch off to restore the shipped neon.",
+    "game": "iss",
+    "plugin": "plugin.dll",
+    "api": 1
+}

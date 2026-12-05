@@ -1,0 +1,9 @@
+{
+    "name": "Set Probe",
+    "version": "0.1",
+    "author": "SecondSonPC",
+    "description": "Research: logs the power set ids (every set switch, the current set and the set mask). Changes nothing.",
+    "game": "iss",
+    "plugin": "plugin.dll",
+    "api": 1
+}

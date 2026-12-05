@@ -1,0 +1,9 @@
+{
+    "name": "Power Logger",
+    "version": "0.2",
+    "author": "SecondSonPC",
+    "description": "Research: logs every power the game sets up (slot, name, arguments). Changes nothing.",
+    "game": "iss",
+    "plugin": "plugin.dll",
+    "api": 1
+}

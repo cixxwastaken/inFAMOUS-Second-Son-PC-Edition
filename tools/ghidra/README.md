@@ -275,5 +275,12 @@ set but has entries in the per-set tables.**
 | drain controller (owner + 0x1040, 0x4c0 bytes, made by 0x22cc0 / 0x214290) | **8** (count 8 written at +0x428) | per-set drain blocks of 0x78 bytes from +0x68: up to 2 effect entries of 0x20 at +0x70 (count at +0xb0, `< 2`), parameters at +0xc0..+0xd8; filled by SET_DRAIN_PARAMS (0x22d650) and SET_DRAIN_HANDLER (0x22d580) with the set as their first argument |
 | owner + 0x1a0a0 (array, count + 0x1a0a8) | any | `{set or −1, item, value}` of 0x18 bytes: the hero's items, refreshed by 0x2064e0 for the current set and for −1 (all sets) |
 
+**Confirmed in the game (Set Probe 0.1, a save with smoke and neon):** draining neon logged `switch 1 -> 0`, draining
+smoke `switch 0 -> 1`, so **smoke is 1 and neon is 0**. The set mask (eboot + 0x7d3bd04) read 0x00 while loading, 0xff
+for one frame, then **0xc3** for the rest of the run: bits 0 and 1 (neon and smoke, the sets this save has) plus 6 and
+7 (the two ids a drain never switches to). Video (bit 3) and concrete (bit 4) are absent because the save has not got
+them yet, so the mask is the set of **unlocked** sets, and unlocking Paper is likely setting its bit there. Video 3
+and concrete 4 still need a save that has them.
+
 So the drain code is built for 8 sets and the per-set data table for 8, with ids 0–4 filled. A fifth set (approach 1)
 may need no table growth at all, and id 2 is the first candidate for approach 2.

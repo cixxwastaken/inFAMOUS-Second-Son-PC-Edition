@@ -276,7 +276,11 @@ set but has entries in the per-set tables.**
 | owner + 0x1a0a0 (array, count + 0x1a0a8) | any | `{set or −1, item, value}` of 0x18 bytes: the hero's items, refreshed by 0x2064e0 for the current set and for −1 (all sets) |
 
 **The shield is live:** Power Logger 0.2 in the same run logged `shield 115.00 / 115.00 (recharge delay 6.00, rate
-1.00)` once the save loaded, so the shipped game gives Delsin a 115-point shield (owner + 0x1ee50 / + 0x1ee54).
+1.00)` once the save loaded, so the shipped game gives Delsin a 115-point shield (owner + 0x1ee50 / + 0x1ee54). The likely
+reading: the shipped game kept the shield as a buffer Delsin always has, absorbed before real damage (0x215530) and
+refilled after a delay, and dropped the PassiveShield power and its upgrades: `MAX_SHIELD_POINTS` is set once, as a
+flat value, in the shared scripts, and the only upgrade checks left in the damage code are concrete's
+`ConcreteUpgradeReduceDamage1/2`.
 
 **Confirmed in the game (Set Probe 0.1, a save with smoke and neon):** draining neon logged `switch 1 -> 0`, draining
 smoke `switch 0 -> 1`, so **smoke is 1 and neon is 0**. The set mask (eboot + 0x7d3bd04) read 0x00 while loading, 0xff

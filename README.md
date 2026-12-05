@@ -85,6 +85,9 @@ the build are in **[sdk/README.md](sdk/README.md)**. The examples build with the
 | `sdk/examples/hello_hooks` | Hello Hooks | both hook styles on the follow camera's per-frame function, and a frame callback that logs how often each ran |
 | `sdk/examples/power_logger` | Power Logger | logs every power the game sets up (slot, name, role, arguments) and the shield's values; changes nothing |
 | `sdk/examples/laser_beam_test` | LaserBeamTest | experiment: creates the cut power LaserBeam in neon's missile role, with LaserHeavy's settings |
+| `sdk/examples/skip_splash` | Skip Splash | skips the start-up splash movie |
+| `sdk/examples/set_probe` | Set Probe | research: logs every power set switch, the current set and the unlocked sets; changes nothing |
+| `sdk/examples/effect_probe` | Effect Probe | experiment: gives neon's bolt smoke's bolt's data record and script (choice in `effect_probe.txt`; 0 changes nothing) |
 | `sdk/examples/laser_beam` | Laser Beam | placeholder for a full LaserBeam mod |
 
 ### Research tools

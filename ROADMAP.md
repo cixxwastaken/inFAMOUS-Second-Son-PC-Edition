@@ -20,6 +20,8 @@ mods, custom content, custom missions and custom powers, all as mods that leave 
       `core_common.sprig.xpps`
 - [x] Power Logger: logs every power the game sets up, and the shield's values
 - [x] LaserBeamTest: a cut power slot (LaserBeam, 96) created, armed and fired on neon's missile button
+- [x] Skip Splash: skips the start-up splash movie (the start-up sequence asked for the step after the movie)
+- [x] Set Probe and Effect Probe: the power set ids, and what decides a power's look (its data record with its script)
 
 ## In progress
 

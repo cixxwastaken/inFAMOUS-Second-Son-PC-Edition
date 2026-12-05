@@ -118,6 +118,12 @@ Hash the bytes of the decrypted, loaded eboot: the module at the base plus the r
 (another eboot) the hash differs: requests fail with `SSPC_E_HASH`. Call `api->verify` first, log the reason and
 return non-zero.
 
+A load is all or nothing: if any hook or patch request is refused, the plugin is not loaded even when it returns 0,
+and nothing it asked for is applied. For an optional hook, check it with `api->verify` (which never fails the load)
+and ask for it only when that returns 0.
+
+`on_frame` callbacks run on the game's flip thread with no fault guard: a crash there ends the game.
+
 **The prologue** is the number of bytes from the function's entry that are copied to a trampoline. It must:
 
 - be whole instructions covering at least 14 bytes (at most 32);

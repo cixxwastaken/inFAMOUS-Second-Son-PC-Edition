@@ -1,6 +1,9 @@
 // SecondSonPC — hook chain tests (src/mods/hook_chain.h) on the fake eboot (fake_module.h).
 #include <string>
 
+#include <windows.h>
+
+#include "engine/guest_hooks.h"
 #include "fake_module.h"
 #include "mods/hook_chain.h"
 #include "test_main.h"
@@ -58,7 +61,7 @@ TEST(HashMismatchRefused) {
     const FakeModule m = FakeModule::Make();
     SspcFunction f = m.add;
     f.fnv1a64 ^= 1;
-    HookBatch batch(m.base);
+    HookBatch batch(m.base, m.size);
     void* original = nullptr;
     std::string error;
     CHECK(batch.AddTyped(f, reinterpret_cast<void*>(&Plus100), &original, error) == SSPC_E_HASH);
@@ -71,7 +74,7 @@ TEST(PrologueTooShortRefused) {
     const FakeModule m = FakeModule::Make();
     SspcFunction f = m.add;
     f.prologue = 11;
-    HookBatch batch(m.base);
+    HookBatch batch(m.base, m.size);
     std::string error;
     CHECK(batch.AddRegs(f, [](SspcRegs*, void*) { return SSPC_CALL_ORIGINAL; }, nullptr, nullptr, error) ==
           SSPC_E_PROLOGUE);
@@ -83,7 +86,7 @@ TEST(PrologueTooShortRefused) {
 
 TEST(TypedHookCommits) {
     const FakeModule m = FakeModule::Make();
-    HookBatch batch(m.base);
+    HookBatch batch(m.base, m.size);
     void* original = nullptr;
     std::string error;
     CHECK(batch.AddTyped(m.add, reinterpret_cast<void*>(&Plus100), &original, error) == SSPC_OK);
@@ -98,13 +101,13 @@ TEST(TypedHookCommits) {
 TEST(ChainOnTopOfExistingJump) {
     const FakeModule m = FakeModule::Make();
     std::string error;
-    HookBatch first(m.base);
+    HookBatch first(m.base, m.size);
     void* original = nullptr;
     CHECK(first.AddTyped(m.add, reinterpret_cast<void*>(&Plus100), &original, error) == SSPC_OK);
     CHECK(first.Commit(error));
     g_original = reinterpret_cast<AddFn>(original);
 
-    HookBatch second(m.base);
+    HookBatch second(m.base, m.size);
     CHECK(second.AddRegs(
               m.add,
               [](SspcRegs* r, void*) {
@@ -118,23 +121,12 @@ TEST(ChainOnTopOfExistingJump) {
 
 TEST(ReplaceCommits) {
     const FakeModule m = FakeModule::Make();
-    HookBatch batch(m.base);
+    HookBatch batch(m.base, m.size);
     std::string error;
     CHECK(batch.AddReplace(m.add, reinterpret_cast<void*>(&Multiply), error) ==
           SSPC_OK);
     CHECK(batch.Commit(error));
     CHECK(m.CallAdd(4, 5) == 20);
-}
-
-TEST(PatchMismatchRefused) {
-    const FakeModule m = FakeModule::Make();
-    HookBatch batch(m.base);
-    std::string error;
-    const u8 wrong[2] = {0x00, 0x00};
-    const u8 bytes[2] = {0x90, 0x90};
-    CHECK(batch.AddPatch(m.add.rva, wrong, bytes, 2, error) == SSPC_OK);
-    CHECK(!batch.Commit(error));
-    CHECK(error.find("expected") != std::string::npos);
 }
 
 TEST(PatchApplies) {
@@ -143,10 +135,84 @@ TEST(PatchApplies) {
     const u64 rva = m.add.rva + 14;
     const u8 expected[3] = {0x48, 0x01, 0xF0};
     const u8 bytes[3] = {0x48, 0x29, 0xF0};
-    HookBatch batch(m.base);
+    HookBatch batch(m.base, m.size);
     std::string error;
     CHECK(batch.AddPatch(rva, expected, bytes, 3, error) == SSPC_OK);
     CHECK(m.CallAdd(9, 4) == 13);
     CHECK(batch.Commit(error));
     CHECK(m.CallAdd(9, 4) == 5);
+}
+
+// ---- a plugin's mistakes are refused when asked for, never found part-way through Commit ----
+
+TEST(PatchOutsideModuleRefused) {
+    const FakeModule m = FakeModule::Make();
+    HookBatch batch(m.base, m.size);
+    std::string error;
+    const u8 any[2] = {0x90, 0x90};
+    CHECK(batch.AddPatch(m.size - 1, any, any, 2, error) == SSPC_E_BAD_ARGUMENT);
+    CHECK(batch.AddPatch(m.base + m.add.rva, any, any, 2, error) == SSPC_E_BAD_ARGUMENT); // an address, not an rva
+    CHECK(batch.AddPatch(~u64{0}, any, any, 2, error) == SSPC_E_BAD_ARGUMENT);           // rva + size overflows
+    CHECK(batch.Size() == 0);
+    CHECK(batch.Refused() == 3);
+}
+
+TEST(PatchMismatchRefusedWhenAsked) {
+    const FakeModule m = FakeModule::Make();
+    HookBatch batch(m.base, m.size);
+    std::string error;
+    const u8 wrong[2] = {0x00, 0x00};
+    const u8 bytes[2] = {0x90, 0x90};
+    CHECK(batch.AddPatch(m.add.rva, wrong, bytes, 2, error) == SSPC_E_PATCH_MISMATCH);
+    CHECK(batch.Refused() == 1);
+}
+
+TEST(BadOriginalPointerRefused) {
+    const FakeModule m = FakeModule::Make();
+    HookBatch batch(m.base, m.size);
+    std::string error;
+    CHECK(batch.AddTyped(m.add, reinterpret_cast<void*>(&Plus100), reinterpret_cast<void**>(0x10), error) ==
+          SSPC_E_BAD_ARGUMENT);
+    // read-only memory: the eboot's own code page is writable here, so use a read-only page
+    void* ro = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READONLY);
+    CHECK(batch.AddTyped(m.add, reinterpret_cast<void*>(&Plus100), static_cast<void**>(ro), error) ==
+          SSPC_E_BAD_ARGUMENT);
+    CHECK(batch.Size() == 0);
+}
+
+TEST(PatchOverHookedFunctionRefused) {
+    const FakeModule m = FakeModule::Make();
+    HookBatch batch(m.base, m.size);
+    std::string error;
+    void* original = nullptr;
+    CHECK(batch.AddTyped(m.add, reinterpret_cast<void*>(&Plus100), &original, error) == SSPC_OK);
+    const u8 expected[3] = {0x48, 0x01, 0xF0}; // "add rax, rsi", inside the hooked function
+    const u8 bytes[3] = {0x48, 0x29, 0xF0};
+    CHECK(batch.AddPatch(m.add.rva + 14, expected, bytes, 3, error) == SSPC_E_BAD_ARGUMENT);
+    CHECK(batch.Refused() == 1);
+}
+
+TEST(HookOverPatchedBytesRefused) {
+    const FakeModule m = FakeModule::Make();
+    HookBatch batch(m.base, m.size);
+    std::string error;
+    const u8 expected[3] = {0x48, 0x01, 0xF0};
+    const u8 bytes[3] = {0x48, 0x29, 0xF0};
+    CHECK(batch.AddPatch(m.add.rva + 14, expected, bytes, 3, error) == SSPC_OK);
+    void* original = nullptr;
+    CHECK(batch.AddTyped(m.add, reinterpret_cast<void*>(&Plus100), &original, error) == SSPC_E_BAD_ARGUMENT);
+}
+
+TEST(RewrittenEntryRefusedWhenAsked) {
+    // the static CPU patcher rewrote the entry: the pristine copy still hashes right, the live entry does not
+    const FakeModule m = FakeModule::Make();
+    const u64 entry = m.base + m.add.rva;
+    Engine::AddPristineCode(entry, reinterpret_cast<const void*>(entry), m.add.size);
+    *reinterpret_cast<u8*>(entry + 1) ^= 0xFF;
+    HookBatch batch(m.base, m.size);
+    std::string error;
+    void* original = nullptr;
+    CHECK(batch.AddTyped(m.add, reinterpret_cast<void*>(&Plus100), &original, error) == SSPC_E_HASH);
+    CHECK(error.find("static CPU patcher") != std::string::npos);
+    CHECK(batch.Refused() == 1);
 }

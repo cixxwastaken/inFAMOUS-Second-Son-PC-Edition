@@ -118,6 +118,17 @@ TEST(FailedPluginCommitsNothing) {
     CHECK(GetModuleHandleW((mods / "Fail" / "plugin.dll").c_str()) == nullptr);
 }
 
+TEST(IgnoredRefusalFailsTheLoad) {
+    const FakeModule m = FakeModule::Make();
+    SetTarget(m);
+    const fs::path mods = NewModsDir("IgnoredRefusalFailsTheLoad");
+    AddMod(mods, "Ignore", "ignore_plugin");
+    const LoadSummary s = LoadPlugins(m.base, m.size, Scan(mods, {}));
+    CHECK(Same(s, 1, 0, 1, 0));
+    CHECK(m.CallAdd(2, 3) == 5);
+    CHECK(GetModuleHandleW((mods / "Ignore" / "plugin.dll").c_str()) == nullptr);
+}
+
 TEST(FaultingPluginIsSkipped) {
     const FakeModule m = FakeModule::Make();
     SetTarget(m);

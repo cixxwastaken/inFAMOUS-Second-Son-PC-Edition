@@ -13,6 +13,7 @@ namespace SecondSon::Cpu {
 u64 RestoreRedZoneEntries(u64, u64) {
     return 0;
 }
+void OverlayRedZoneOriginals(u64, u8*, u64) {}
 } // namespace SecondSon::Cpu
 
 namespace SecondSon::Tests {

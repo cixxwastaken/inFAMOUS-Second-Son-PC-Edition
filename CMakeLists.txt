@@ -406,7 +406,7 @@ target_compile_options(sspc_mods_tests PRIVATE /utf-8 /W4)
 target_link_libraries(sspc_mods_tests PRIVATE sspc_mods_core fmt::fmt Zydis::Zydis xbyak::xbyak)
 set_target_properties(sspc_mods_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 # the tests' plugins: <bin>/mods_test_plugins/<name>.dll
-foreach(_plugin ok_plugin fail_plugin fault_plugin)
+foreach(_plugin ok_plugin fail_plugin fault_plugin ignore_plugin)
     add_library(sspc_mods_test_${_plugin} SHARED tests/mods/plugins/${_plugin}.c)
     target_include_directories(sspc_mods_test_${_plugin} PRIVATE ${CMAKE_SOURCE_DIR}/sdk/include)
     set_target_properties(sspc_mods_test_${_plugin} PROPERTIES OUTPUT_NAME ${_plugin}

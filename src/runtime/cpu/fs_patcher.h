@@ -123,6 +123,10 @@ StaticResult PatchModuleStatically(u64 segment, u64 size, std::span<const Functi
 /// probes, native replacements) before the guest runs. Returns how many entries were restored.
 u64 RestoreRedZoneEntries(u64 address, u64 size);
 
+/// Read only: copies into `out` (the live bytes of [address, address + size)) the original bytes of every red-zone
+/// entry RestoreRedZoneEntries would give back there, so `out` shows the code as it will be once they are restored.
+void OverlayRedZoneOriginals(u64 address, u8* out, u64 size);
+
 /// P3.4: only marks the functions that keep data below rsp (Exceptions::MarkRedZoneFunction) — when the
 /// bridge's patcher owns the code and PatchModuleStatically does not run. Returns how many were marked.
 u64 AnalyzeRedZone(std::span<const FunctionRange> functions);

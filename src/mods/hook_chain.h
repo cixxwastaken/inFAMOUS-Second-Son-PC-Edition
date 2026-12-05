@@ -21,7 +21,7 @@ bool CheckPrologue(const u8* code, u32 size, std::string& error);
 
 class HookBatch {
 public:
-    explicit HookBatch(u64 module_base);
+    HookBatch(u64 module_base, u64 module_size);
     ~HookBatch();
     HookBatch(const HookBatch&) = delete;
     HookBatch& operator=(const HookBatch&) = delete;
@@ -34,18 +34,24 @@ public:
     int AddReplace(const SspcFunction& f, void* target, std::string& error);
     int AddPatch(u64 rva, const void* expected, const void* bytes, size_t size, std::string& error);
 
-    /// Applies the requests in order. Patches are checked first (expected bytes), so a mismatch applies nothing;
-    /// false with `error` then, or on an OS failure part-way (requests before it stay applied).
+    /// Applies the requests in order. Every check is made when a request is asked for (bounds, hash, prologue, the
+    /// entry not rewritten, patch bytes, no patch inside a hooked function, a writable original), so this fails only
+    /// on an OS failure part-way (false with `error`; requests before it stay applied).
     bool Commit(std::string& error);
     /// Requests waiting for Commit.
     size_t Size() const;
     /// Of them, hooks (typed, register, replacements; not patches).
     size_t Hooks() const;
+    /// Requests refused when asked for (Verify excepted): a plugin with any fails to load, even if it returns 0.
+    size_t Refused() const;
 
 private:
     struct Request;
     int CheckFunction(const SspcFunction& f, bool hook, std::string& error) const;
+    int Count(int result); // counts a refusal
     u64 base_;
+    u64 size_;
+    size_t refused_ = 0;
     std::vector<std::unique_ptr<Request>> requests_;
 };
 

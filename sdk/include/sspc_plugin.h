@@ -10,7 +10,8 @@
  * Hooks and patches can only be asked for inside sspc_plugin_load (afterwards: SSPC_E_TOO_LATE). They are checked
  * when asked for and applied together after sspc_plugin_load returned 0 - so a typed hook's *original is written
  * then, not during the call. Every game function is pinned by its size and FNV-1a 64 hash: on another game version
- * the request fails with SSPC_E_HASH and the plugin decides (normally: log and return non-zero).
+ * the request fails with SSPC_E_HASH. Any refused request fails the whole load, even if sspc_plugin_load returns 0:
+ * check optional hooks with verify (read only, never fails the load) before asking for them.
  *
  * Several hooks on one function stack: the newest runs first and its original is the previous one (another plugin,
  * or SecondSonPC's own hook, or the game's function).

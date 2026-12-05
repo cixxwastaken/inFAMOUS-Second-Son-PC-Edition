@@ -1136,6 +1136,21 @@ u64 RestoreRedZoneEntries(u64 address, u64 size) {
     return restored;
 }
 
+void OverlayRedZoneOriginals(u64 address, u8* out, u64 size) {
+    AcquireSRWLockShared(&g_red_zone_lock);
+    for (const auto& e : g_red_zone_entries) {
+        if (e.moved == 0 || e.entry >= address + size || e.entry + e.moved <= address) {
+            continue;
+        }
+        for (u64 i = 0; i < e.moved; ++i) {
+            if (e.entry + i >= address && e.entry + i < address + size) {
+                out[e.entry + i - address] = e.original[i];
+            }
+        }
+    }
+    ReleaseSRWLockShared(&g_red_zone_lock);
+}
+
 Stats GetStats() {
     return {g_module_count.load(),      g_static_sites.load(),      g_runtime_sites.load(),
             g_runtime_repeats.load(),   g_breakpoints.load(),       g_misreported.load(),

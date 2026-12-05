@@ -256,7 +256,7 @@ LoadSummary LoadPlugins(u64 eboot_base, u64 eboot_size, const std::vector<FoundM
             std::lock_guard lock(g_names_lock);
             g_names[dll] = name;
         }
-        HookBatch batch(eboot_base);
+        HookBatch batch(eboot_base, eboot_size);
         Loading loading{&batch, {}};
         t_loading = &loading;
         DWORD fault = 0;
@@ -268,9 +268,12 @@ LoadSummary LoadPlugins(u64 eboot_base, u64 eboot_size, const std::vector<FoundM
             SSPC_LOG(Mods, Error, "mods: {}: crashed while loading (exception {:#x}), not loaded", name, fault);
         } else if (result != 0) {
             SSPC_LOG(Mods, Warning, "mods: {}: sspc_plugin_load returned {}, not loaded", name, result);
+        } else if (batch.Refused() != 0) {
+            // all or nothing: a plugin that went on after a refused request (another game version) is not half-applied
+            SSPC_LOG(Mods, Warning, "mods: {}: {} request(s) refused (above), not loaded", name, batch.Refused());
         } else if (!batch.Commit(error)) {
-            // (patches are checked before anything is written, so this is a mismatch - nothing applied - or an OS
-            // failure part-way: then hooks may point into the plugin, which stays loaded)
+            // (every request was checked when asked for, so this is an OS failure part-way: hooks may point into the
+            // plugin, which then stays loaded)
             SSPC_LOG(Mods, Error, "mods: {}: {}; not loaded", name, error);
             ++s.refused;
             continue;

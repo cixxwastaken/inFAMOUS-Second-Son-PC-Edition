@@ -390,3 +390,24 @@ arguments with `sdk/examples/effect_probe` (choice in `mods\Effect Probe\effect_
 
 Log of the smoke run, for the record fields: `smoke bolt rcx 0x22a0c9180 r8 0x7d91df2c367da7`,
 `neon bolt rcx 0x22a0c9900 r8 0xf7c7315f03ad536`, then the 0x200-byte dumps (`effect_probe: smoke record +0x...`).
+
+## Start-up sequence (Skip Splash)
+
+`... splash1 callers:0xadfbcc` (the string `splash_%s`, next to `v_sp_logo`), then `splash2 range:0x506c00-0x507800
+callers:0x5071f0 callers:0x5070c0`.
+
+A step machine (step at + 0x28, time at + 0x2c); eboot + 0x5070c0(sequence, step) runs each step, eboot + 0x507560
+moves it on each frame:
+
+| Step | What | Moves on when |
+|---|---|---|
+| 1 | 0x5071f0: the movie's name, `v_sp_logo` (region mode 2) or `splash_<region>` (e.g. `splash_europe`), at + 0x30 | at once |
+| 2 | starts loading (0x5856e0 on eboot + 0x7f00ba0) | loading state (eboot + 0x7f00cb4) is 4 |
+| 3 | 0x5073b0: creates and starts the movie (kept at + 0x38) | the movie has ended (0x38ad00), or there is none |
+| 4 | 0x39d0a0, a counter at eboot + 0x1d0cbd0 | loading state is 4 |
+| 5, 6 | | the counter at + 0x40 reaches 2, then 4 |
+| 7 | 0x531200, 0x608aa0: finish | → 8, done |
+
+`sdk/examples/skip_splash` asks for step 4 whenever step 3 is asked for. 0x5073b0 itself cannot be hooked: its
+fourteenth byte is inside `MOV R15, [rip + …]` (Ghidra prints RIP-relative operands as `[0x…]`, which
+ExportFunctions.java now marks with `!` too).

@@ -155,7 +155,8 @@ public class ExportFunctions extends GhidraScript {
             Instruction ins = listing.getInstructionAt(f.getEntryPoint());
             while (ins != null && len < 14) {
                 boolean bad = ins.getFlowType().isJump() || ins.getFlowType().isCall() || ins.getFlowType().isTerminal()
-                    || ins.toString().contains("RIP");
+                    || ins.toString().contains("RIP") || ins.toString().contains("[0x");
+                // Ghidra prints a RIP-relative operand as its target ("[0x00e9de00]"): flag any absolute memory operand
                 pro.append(bad ? "!" : "").append(ins.toString()).append(" [").append(ins.getLength()).append("]; ");
                 len += ins.getLength();
                 ins = ins.getNext();

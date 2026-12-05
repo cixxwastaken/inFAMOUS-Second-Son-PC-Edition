@@ -1,0 +1,9 @@
+{
+    "name": "Skip Splash",
+    "version": "0.1",
+    "author": "SecondSonPC",
+    "description": "Skips the start-up splash movie. Changes nothing else.",
+    "game": "iss",
+    "plugin": "plugin.dll",
+    "api": 1
+}

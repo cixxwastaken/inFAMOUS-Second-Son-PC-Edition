@@ -322,3 +322,39 @@ neon's Karma Bomb (LaserIonic) and the dive-bomb animations (`IonicFlyIn`, `Ioni
 **For Paper:** two ids no shipped set uses, each already counted by the drain code (8 sets), the mask (32 bits) and the
 random pick (0–5): **2 (Steel, a cut set, with a value in every table found so far)** and **5 (Unused, named as a
 spare)**. Neither needs a table grown so far; Task 3 checks every other place the set indexes.
+
+### Every per-set table (Task 3)
+
+```
+... sets2 callers:0x1e35f0 callers:0x20cef0 callers:0xefaddc callers:0x2b5950 callers:0xda0a70 callers:0x9a0220 callers:0x7d3bd04
+... sets3 0x219b20 0x214530 0x2a82c0 0x2a6a70 0x20fca0 0x20c650 field:0x1f740 field:0x1f748 field:0x1f778 field:0x1f780 field:0x1f788
+```
+
+44 functions read the current set (43 callers of the getter 0x1e35f0, 11 of its wrapper 0x20cef0; none read
+eboot + 0xefaddc directly), 20 turn a set into a bit (0x2b5950), and 7 + 4 + 6 use the tables and the mask. Every
+array they index by set:
+
+| Where | Entry | Count | Shown by |
+|---|---|---|---|
+| owner + 0x16e0 + set × 0x18 | a power list (`{array, count, capacity}`; capacity word 0x51 at +0xc) | **8** (to 0x17a0, where the shared list starts) | the owner constructor 0x204c40 sets all 8; 0x219b20 reads the current set's list (`owner + 0x16e0 + set * 0x18`), so the "group" in LaserBeamTest's notes is the set: neon's heavy is in list 0 because neon is set 0 |
+| owner + 0x1f740 + set × 8 | an object pointer, reference counted (setter 0x214f40) | **8** (count at + 0x1f780) | 0x204c40: `if (count < 8)` fills to 8; read by the damage code 0x215530 and 0x2150f0 for the current set |
+| owner + 0x1f788 + set × 8 | an object pointer, reference counted (setter 0x214fa0) | **8** (count at + 0x1f7c8) | 0x204c40: fills to 8; read by 0x215530 |
+| drain controller (owner + 0x1040) + 0x68 + set × 0x78 | drain effects and parameters | **8** (count 8 at + 0x428) | constructor 0x22d1a0 |
+| eboot + 0xda0a70 | int | **8** | `0x56a4c0(…, 8, table)` in 0x2064e0; ids 0–4 filled, 5–7 −1 |
+| eboot + 0x9a0220 | float | **8** | drain finish 0x22dbe0, indexed by the drained set |
+| eboot + 0x7d3bd04 | the unlock mask | 32 bits | |
+| eboot + 0xce2ce0 (16-byte `{count, table}`) | a lookup `0x2a82c0(kind, set)` used by 0x485d10 | per kind | bounds-checked: returns 0 when `set >= count` |
+
+**No array indexed by set is shorter than 8**, and nothing found loops over "4" or "5" sets except the random pick
+(0x3de4b0, ids 0–5). So ids 2 and 5 already have room everywhere; neither approach needs a table moved or grown.
+
+**Code that names sets one by one** (a compare or a switch); Paper falls to the default path in each, which part 2
+has to check case by case:
+
+| rva | What it does per set |
+|---|---|
+| 0x22d9c0 | drain: unlock slot checked per set (0 → 79, 1 → 20, 3 → 141); others: none |
+| 0x2013d0 | button switching: only smoke, neon, video |
+| 0x2143d0 | the switch: extra step when leaving or entering 4 (concrete) |
+| 0x2e5e0, 0x20deb0, 0x2590b0, 0x266310, 0x208520, 0x20d790, 0x210360, 0x4e9d60, 0x4f4210, 0x4f8ef0 | `== 0 / 1 / 3 / 4` checks: per-set behaviour (concrete's 4 the most common) |
+| 0x264430, 0x265600, 0x556090 | pass the set on (HUD / messages: 0x5f8000, 0x365b20) |

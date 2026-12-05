@@ -39,7 +39,7 @@ Celia's paper effects, F3 unlocks Paper and F4 makes it active.
 Part 1, research ([plan](docs/superpowers/plans/2026-12-05-paper-power-set-research.md)):
 - [x] 1. Where the current power set lives: eboot + 0xefacf8 + 0xe4; switched by eboot + 0x2143d0
 - [x] 2. Set Probe: neon 0, smoke 1 confirmed (video 3 and concrete 4 need a later save); unlocked-set mask at eboot + 0x7d3bd04
-- [ ] 3. Every per-set table and its size
+- [x] 3. Every per-set table and its size: all sized for 8 sets, none needs growing
 - [x] 4. Reserved set ids: the enum is Laser 0, Smoke 1, **Steel 2 (cut)**, TV 3, Concrete 4, **Unused 5**
 - [ ] 5. How a power chooses its effects (Effect Probe)
 - [ ] 6. Decision: fifth set, reserved id, or stop

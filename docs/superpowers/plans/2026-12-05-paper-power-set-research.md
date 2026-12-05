@@ -50,13 +50,13 @@ Python 3 (`toolchain\python\python.exe -I`) over `C:\Temp\eboot.elf` and `art\ca
 - Produces: the set field (owner or player offset, type), the set-switch function (rva, pin), the set ids as the code
   compares them.
 
-- [ ] **Step 1: Export the drain natives and their callees two levels deep**
+- [x] **Step 1: Export the drain natives and their callees two levels deep**
 
 Run: `analyzeHeadless … ExportFunctions.java C:\Temp\powers_out sets1 0x1adc0 0x216e0 0x1c430 0x22cc0 callees depth:2`
 (DRAIN_POWER_SOURCE, IS_DRAINABLE, SET_DRAIN_PARAMS, SET_DRAIN_HANDLER)
 Expected: `sets1_decomp.txt` with those four handlers and their callees.
 
-- [ ] **Step 2: Read it and find the write of the current set**
+- [x] **Step 2: Read it and find the write of the current set**
 
 Find the function that stores a new set id (an int compared with small constants, written to a fixed offset of the
 power owner or the hero) and any per-set lookup it does. Record the field, the function's rva and its pin, and the id

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "base/abi.h"
 
@@ -37,6 +38,12 @@ void AddPristineCode(u64 address, const void* data, u64 size);
 /// True when the loaded function at base + f.rva hashes to f.fnv1a64 (its pristine bytes when the static patcher
 /// changed it; then its first 16 bytes - where a hook's jump goes - must be unpatched); otherwise `error` says which.
 bool VerifyGuestFunction(u64 module_base, const GuestFunction& f, std::string& error);
+
+/// The bytes of the loaded function at base + f.rva as the eboot has them, without changing anything (the mod loader):
+/// the pristine copy when the static CPU patcher changed the code, else the live bytes with an entry probe's jump
+/// replaced by the bytes it covered. False with `error` when the entry is a replacement's jump (no probe record) or the
+/// function is not mapped. The caller compares HashBytes(out) with f.fnv1a64.
+bool ReadPristineGuestFunction(u64 module_base, const GuestFunction& f, std::vector<u8>& out, std::string& error);
 
 /// Overwrites the first 14 bytes at `at` with `jmp qword [rip+0]; dq target`. Call before any thread can run the
 /// code (the loader's window between loading the eboot and starting it). The function must be at least 14 bytes and

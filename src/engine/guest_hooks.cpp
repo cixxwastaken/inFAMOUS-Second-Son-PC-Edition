@@ -9,6 +9,7 @@
 #include <fmt/format.h>
 #include <windows.h>
 
+#include "engine/guest_probe.h"
 #include "runtime/cpu/fs_patcher.h"
 
 namespace SecondSon::Engine {
@@ -85,6 +86,35 @@ bool VerifyGuestFunction(u64 module_base, const GuestFunction& f, std::string& e
                             "patched code)",
                             f.rva, f.size, h, f.fnv1a64);
         return false;
+    }
+    return true;
+}
+
+bool ReadPristineGuestFunction(u64 module_base, const GuestFunction& f, std::vector<u8>& out, std::string& error) {
+    const u64 at = module_base + f.rva;
+    for (const Pristine& p : g_pristine) {
+        if (at >= p.address && at + f.size <= p.address + p.bytes.size()) {
+            const u8* code = p.bytes.data() + (at - p.address);
+            out.assign(code, code + f.size);
+            return true;
+        }
+    }
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (f.size == 0 || VirtualQuery(reinterpret_cast<const void*>(at), &mbi, sizeof(mbi)) == 0 ||
+        mbi.State != MEM_COMMIT || reinterpret_cast<u64>(mbi.BaseAddress) + mbi.RegionSize < at + f.size) {
+        error = fmt::format("eboot+{:#x}: not mapped", f.rva);
+        return false;
+    }
+    const auto* live = reinterpret_cast<const u8*>(at);
+    out.assign(live, live + f.size);
+    static constexpr u8 kJump[6] = {0xFF, 0x25, 0, 0, 0, 0}; // InstallJump's jmp qword [rip+0]
+    if (f.size >= 14 && std::memcmp(live, kJump, sizeof(kJump)) == 0) {
+        const ProbeRecord* probe = FindEntryProbe(at);
+        if (probe == nullptr) {
+            error = fmt::format("eboot+{:#x}: replaced by a native function (no original to hook)", f.rva);
+            return false;
+        }
+        std::memcpy(out.data(), probe->replaced, std::min<u32>(probe->prologue, f.size));
     }
     return true;
 }

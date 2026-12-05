@@ -2,6 +2,7 @@
 #include "engine/guest_probe.h"
 
 #include <cstring>
+#include <deque>
 #include <mutex>
 
 #include <fmt/format.h>
@@ -35,10 +36,9 @@ u8* Allocate(u32 bytes, std::string& error) {
     return at;
 }
 
-/// Installed probes (a handful; written in the loader's window, read by later installs in the same window).
-constexpr u32 kMaxProbes = 32;
-ProbeRecord g_probes[kMaxProbes];
-u32 g_probe_count = 0;
+/// Installed probes (written in the loader's window, read by later installs in the same window). A deque: the
+/// records FindEntryProbe hands out stay where they are as more are added (the mod loader adds plugins' probes).
+std::deque<ProbeRecord> g_probes;
 
 bool Protect(u8* page, DWORD protection, std::string& error) {
     DWORD old = 0;
@@ -92,17 +92,15 @@ void* InstallEntryProbe(u64 module_base, const ProbeSite& site, const void* targ
     if (!InstallJump(entry, target, error)) {
         return nullptr;
     }
-    if (g_probe_count < kMaxProbes) {
-        g_probes[g_probe_count++] = record;
-    }
+    g_probes.push_back(record);
     return trampoline;
 }
 
 const ProbeRecord* FindEntryProbe(u64 entry) {
     std::lock_guard guard(g_arena.lock);
-    for (u32 i = 0; i < g_probe_count; ++i) {
-        if (g_probes[i].entry == entry) {
-            return &g_probes[i];
+    for (const ProbeRecord& p : g_probes) {
+        if (p.entry == entry) {
+            return &p;
         }
     }
     return nullptr;

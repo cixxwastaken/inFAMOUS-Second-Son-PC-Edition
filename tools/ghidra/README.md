@@ -275,6 +275,9 @@ set but has entries in the per-set tables.**
 | drain controller (owner + 0x1040, 0x4c0 bytes, made by 0x22cc0 / 0x214290) | **8** (count 8 written at +0x428) | per-set drain blocks of 0x78 bytes from +0x68: up to 2 effect entries of 0x20 at +0x70 (count at +0xb0, `< 2`), parameters at +0xc0..+0xd8; filled by SET_DRAIN_PARAMS (0x22d650) and SET_DRAIN_HANDLER (0x22d580) with the set as their first argument |
 | owner + 0x1a0a0 (array, count + 0x1a0a8) | any | `{set or −1, item, value}` of 0x18 bytes: the hero's items, refreshed by 0x2064e0 for the current set and for −1 (all sets) |
 
+**The shield is live:** Power Logger 0.2 in the same run logged `shield 115.00 / 115.00 (recharge delay 6.00, rate
+1.00)` once the save loaded, so the shipped game gives Delsin a 115-point shield (owner + 0x1ee50 / + 0x1ee54).
+
 **Confirmed in the game (Set Probe 0.1, a save with smoke and neon):** draining neon logged `switch 1 -> 0`, draining
 smoke `switch 0 -> 1`, so **smoke is 1 and neon is 0**. The set mask (eboot + 0x7d3bd04) read 0x00 while loading, 0xff
 for one frame, then **0xc3** for the rest of the run: bits 0 and 1 (neon and smoke, the sets this save has) plus 6 and
@@ -284,3 +287,34 @@ and concrete 4 still need a save that has them.
 
 So the drain code is built for 8 sets and the per-set data table for 8, with ids 0–4 filled. A fifth set (approach 1)
 may need no table growth at all, and id 2 is the first candidate for approach 2.
+
+### The set ids, used and reserved (Task 4)
+
+The big name table (rva 0xdac120) holds the set enum in id order at index **5118**: `Laser, Smoke, Steel, TV,
+Concrete, Unused`. It matches both ids confirmed in the game (neon 0, smoke 1) and the button table (video 3):
+
+| Id | Name | Shipped | Unlock slot checked on drain (0x22d9c0) | eboot + 0xda0a70 |
+|---|---|---|---|---|
+| 0 | Laser (neon) | yes | 79 | 138 |
+| 1 | Smoke | yes | 20 | 141 |
+| **2** | **Steel** | **no: a cut set** | none | 139 |
+| 3 | TV (video) | yes | 141 | 140 |
+| 4 | Concrete | yes (special-cased by the switch) | none | 142 |
+| **5** | **Unused** | no | none | −1 |
+| 6, 7 | (no name) | always in the unlock mask; a drain never switches to them | | −1 |
+
+(Another family at index 4444, `Laser, Steel, TV, Smoke, Concrete`, is a damage-type list in another order.)
+
+**The unlock mask** (eboot + 0x7d3bd04) belongs to the drainable-source manager at eboot + 0x7d3bc80. 0x3de0b0
+rebuilds it: for each grant in the list at +0x68 (`{owner, bits to add (+8), bits to remove (+0xc)}`, 0x10 bytes), it
+ORs the added bits and clears the removed ones into +0x84; drainable sources whose set's bit changed are refreshed
+(linked list from +0x58, each source's set at `settings + 0x50`). Then 0x3de4b0 makes sure the current set is in the
+mask, picking a random one of ids 0–5 if not.
+
+The `Power_Set_*` debug entries in `core_common.sprig.xpps` (offsets 0x794ce–0x795c6, from `hero_rig_powers.sprig`)
+are only names next to data offsets; their code is not decoded, so `Power_Set_IONIC`'s id is unknown. "Ionic" is
+neon's Karma Bomb (LaserIonic) and the dive-bomb animations (`IonicFlyIn`, `IonicDiveBomb`), not a set in the enum.
+
+**For Paper:** two ids no shipped set uses, each already counted by the drain code (8 sets), the mask (32 bits) and the
+random pick (0–5): **2 (Steel, a cut set, with a value in every table found so far)** and **5 (Unused, named as a
+spare)**. Neither needs a table grown so far; Task 3 checks every other place the set indexes.

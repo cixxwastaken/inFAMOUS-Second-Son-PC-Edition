@@ -1,0 +1,279 @@
+# Cut-powers research: Ghidra export
+
+`ExportPowers.java` finds every `POWERK_*` name in the eboot, the code that uses it, and that code's callers. It is
+read-only and writes three files:
+
+| File | What it is | Goes to |
+|---|---|---|
+| `powers_decomp.txt` | decompiled C of those functions (large) | ChatGPT, with the prompt below |
+| `powers_pins.txt` | per function: rva, size, FNV-1a 64, first instructions (small, exact) | Claude, as is |
+| `powers_names.txt` | each name, where it is used, its index in a name table (= enum value) | both |
+
+## Run
+
+Ghidra 11+ (needs a JDK 21). The eboot must be the decrypted ELF; if Ghidra does not recognise it, a PS4 loader
+extension (e.g. GhidraOrbis) is needed. The first analysis takes a while (CPU only).
+
+```powershell
+& "<ghidra>\support\analyzeHeadless.bat" C:\Temp\ghidra_iss iss -import "<game>\eboot.bin" -scriptPath "C:\Games\repo\inFAMOUS-Second-Son-PC-Edition\tools\ghidra" -postScript ExportPowers.java C:\Temp\powers_out
+```
+
+Already imported once? Re-run only the script: replace `-import "<game>\eboot.bin"` with `-process eboot.bin -noanalysis`.
+
+## Second pass: the script functions about powers (ExportPowerLeads.java)
+
+The eboot registers 851 script functions ("natives": records of name, hash, handler); 46 are about powers
+(`ENABLE_POWER`, `SET_POWER_HANDLER`, `SET_POWER_INFO`, `SET_POWER_TRAIT`, `SET_POWERK_VAR`, …). The game's scripts
+appear to set powers up through them. This pass exports 21 of their handlers and what those call, two levels deep:
+`leads_decomp.txt`, `leads_pins.txt`, `leads_calls.txt`.
+
+```
+"C:\ghidra\support\analyzeHeadless.bat" C:\Temp\ghidra_iss iss -process eboot.elf -noanalysis -scriptPath "C:\Games\repo\inFAMOUS-Second-Son-PC-Edition\tools\ghidra" -postScript ExportPowerLeads.java C:\Temp\powers_out
+```
+
+Prompt for ChatGPT (attach leads_decomp.txt, leads_calls.txt and powers_names.txt):
+
+> Second pass on inFAMOUS Second Son (PS4, decompiled with Ghidra). The game has a script VM; these are the handlers
+> of its script functions about powers, named in each `// ====` line ("script native ENABLE_POWER" etc.), plus what
+> they call. A handler looks like `(object, args, flags)`. The POWERK enum is the table at 0xdb1b00 in
+> powers_names.txt (index = value; LaserBeam 98, HealOther 11, PassiveShield 15, DrainObject 12, ConcretePull 193,
+> TvSummonAngel 167, TvMeleeGood 204, TvMeleeEvil 205).
+> Quoting functions only by the `rva=0x…` in their `// ====` line (never invent an address):
+> 1. For each native: its arguments (how they are read from the args), what it reads or writes, with object
+>    offsets (e.g. ENABLE_POWER: a list at +0x408, 0x68-byte entries, an enabled byte at +0x4d).
+> 2. Reconstruct the power object / power list layout as far as the code shows (a C struct with offsets).
+> 3. How a power is identified in these calls: a POWERK value, a hash, a name, or an object.
+> 4. What SET_POWER_HANDLER registers (a script function? a C++ object?) and how firing a power reaches it
+>    (FIRE_CURRENT_POWER, REQUEST_TRIGGER_POWER).
+> 5. What a mod would need to call or change to give the player a power that the scripts never set up
+>    (e.g. LaserBeam = 98), and what is still unknown.
+> Mark guesses as guesses.
+
+## Any functions: ExportFunctions.java
+
+Arguments after the output folder: a file prefix, then rvas (Ghidra's `FUN_00313c90` is rva `0x213c90`: its address
+minus the image base 0x100000), `store:0x408` (every function writing a pointer to `[reg + 0x408]`), `callees`.
+
+```
+"C:\ghidra\support\analyzeHeadless.bat" C:\Temp\ghidra_iss iss -process eboot.elf -noanalysis -scriptPath "C:\Games\repo\inFAMOUS-Second-Son-PC-Edition\tools\ghidra" -postScript ExportFunctions.java C:\Temp\powers_out pass3 0x213c90 0x213b50 0x22d580 0x22b5a0 0x22d1a0 0x2067d0 0x2120f0 0x2123f0 0x21cf60 0x21cf90 0x21e270 store:0x408
+```
+
+Third-pass prompt (attach pass3_decomp.txt; the second-pass answer is the context):
+
+> Third pass. Attached: the functions you asked for (FUN_00313c90, FUN_00313b50, FUN_0032d580, FUN_0032b5a0,
+> FUN_0032d1a0, FUN_003067d0, FUN_003120f0, FUN_003123f0, FUN_0031cf60, FUN_0031cf90, FUN_0031e270), and every
+> function that stores a pointer at +0x408 (its `// ====` line says "stores a pointer to +0x408 at …"; some may store
+> to +0x408 of unrelated objects). Ghidra's FUN_00XXXXXX is rva 0x00XXXXXX - 0x100000.
+> 1. Which of the +0x408 writers builds the ENABLE_POWER list (PowerList: entries at +0x10, count at +0x18, 0x68-byte
+>    entries, enabled at +0x4d, the pointer at +0x60 whose first 8 bytes are the id)? Where do the entries and that
+>    id come from (a data file, a hash of a name, a POWERK value)?
+> 2. What SET_POWER_HANDLER (FUN_00313c90) registers, and how the id relates to the PowerList id.
+> 3. How the current power object (+0x18f0) is chosen and created: the factory / class selection, and what decides
+>    which class (vtable) a power gets.
+> 4. Updated answer to "what would a mod need to give the player LaserBeam (98)?", and the next functions to export
+>    (by FUN_ name) with why.
+> Quote functions only by the `rva=0x…` of their `// ====` line or their FUN_ name; mark guesses as guesses.
+
+Fourth pass (`pass4 0x219b20 0x212810 0x213db0 0x22b8b0 0x22c210 0x212000 0x20b070 0x21de20`): attach
+pass4_decomp.txt and ask for the four questions of the third pass again, with these functions (FUN_00319b20,
+FUN_00312810, FUN_00313db0, FUN_0032b8b0, FUN_0032c210, FUN_00312000, FUN_0030b070, FUN_0031de20). Add: the slot
+index looks like the POWERK value (slot 10, refused, is `Ping`; slot 0xC0, the special class, is `ConcreteBolt`).
+
+## The game's own power setup (scripts in the packages)
+
+The script calls are data in the uncompressed `art\cache\*.xpps` packages (magic `KCAP`): 48-byte call records of
+the native's hash (the third qword of its record in the eboot), 0, a constant, the argument count, and the offset and
+size of the argument data. `core_common.sprig.xpps` holds 23 `SET_POWER_TRAIT` and 24 `SET_POWER_HANDLER` calls (the
+player's power setup), `hero.xpps` 6 more `SET_POWER_HANDLER`; `ENABLE_POWER` is called from 63 mission packages.
+Decoding those calls' arguments tells which slots (powers) the game sets up and with which values.
+
+## Prompt for ChatGPT, first pass (attach powers_decomp.txt and powers_names.txt)
+
+> These are decompiled functions from a PS4 game (inFAMOUS Second Son). Its power enum `POWERK_*` is the name table
+> at 0xdb1b00 in powers_names.txt: the enum value is the index (Walk = 0 … RedirectTag = 238). Cut powers and their
+> values: HealOther 11, DrainObject 12, PassiveShield 15, UpgradePassiveShieldOvercharge 16, TwoPowerSets 17,
+> ThreePowerSets 18, LaserBeam 98, TvSummonAngel 167, ConcretePull 193, TvMeleeGood 204, TvMeleeEvil 205; also
+> SpyCamera. Each function's `// ====` line says why it was picked. Most were picked only because they compare with
+> or pass one of those numbers, and many of those are about other enums: first sort them into "about powers" (give
+> your evidence) and "unrelated", and use only the first group below.
+> Answer, quoting each function by the `rva=0x…` in its `// ====` header line (never invent an address):
+> 1. Which function(s) decide whether the player has / may use a power? How is the power stored (bitmask, array,
+>    object field; offsets)?
+> 2. How does input reach the active power: the function(s) that dispatch on the power kind (switch / table)?
+> 3. For each cut power: does it have its own case / code path (say which function), only a name / data entry,
+>    or nothing? Quote the lines that show it.
+> 4. Any upgrade / unlock table that lists powers, and where an unlock is written (likely saved).
+> 5. Functions worth exporting next (callees not included here) and why.
+> Be explicit when something is a guess.
+
+## CLaserBeam (the cut beam's world object)
+
+What the power experiments showed (LaserBeamTest, `sdk/examples/laser_beam_test`):
+
+- The power slots are the POWERK name index **minus 2** (LaserBeam = slot 96; the numbers in the prompts above are
+  name indexes). The scripts set up 21 powers through `SET_POWER_TRAIT` (eboot+0x213b50) and `SET_POWER_HANDLER`
+  (eboot+0x213c90); none of them is a cut power except SignalHunt.
+- Slot 96 can be made a working power (created in neon's role 12, LaserHeavy's handler record copied to it, its unlock
+  check answered for slot 106), but it then fires LaserHeavy's missile: a power's behaviour comes from its settings
+  (the script function it fires through, its handler record), not from its slot.
+
+The beam itself is a world-object class, found through the class records (128 bytes each; id = index in the big name
+table at rva 0xdac120):
+
+| | object | settings |
+|---|---|---|
+| name (index) | `LASER_BEAM` (119), class `CLaserBeam` | `LASER_BEAM_DATA` (631), `SLaserBeamData` |
+| record | rva 0xce9200 | rva 0xcf9200 |
+| size | 0x140 (allocated 0x150) | 0xb0 (allocated 0xd0) |
+| create / destroy | 0x2c7230 / 0x2c72a0 | 0x2d3850 / 0x2d3880 |
+| constructor | 0x3e5c20 (vtable rva 0xd64588, 44 entries) | 0x3e5bc0 |
+| parent | `FLARE` (record 0xce9180) | `FLARE_DATA` |
+
+Hero animation names in the same name table: `LaserBeamFire`, `LaserBeamRetract`, `LaserBeamMsnCbcAtrium` (a mission's
+use of the beam).
+
+```
+"C:\ghidra\support\analyzeHeadless.bat" C:\Temp\ghidra_iss iss -process eboot.elf -noanalysis -scriptPath "C:\Games\repo\inFAMOUS-Second-Son-PC-Edition\tools\ghidra" -postScript ExportFunctions.java C:\Temp\powers_out beam2 range:0x3e5bc0-0x3e7700 0x3e5cb0 0x3e5d40 0x3e5f60 0x3e7600 0x3e7640 0x2c7230 0x2d3850 callees
+```
+
+Prompt for ChatGPT (attach beam2_decomp.txt):
+
+> inFAMOUS Second Son (PS4), decompiled with Ghidra (FUN_00XXXXXX = rva 0x00XXXXXX - 0x100000). The game had a cut
+> neon power, LaserBeam. Its world object survives as the class CLaserBeam (0x140 bytes, derived from CFlare, a light
+> object), with a settings struct SLaserBeamData (0xb0 bytes, type LASER_BEAM_DATA). Attached: its create function
+> (rva 0x2c7230), its settings' create function (rva 0x2d3850), its constructor (rva 0x3e5c20, which sets the vtable
+> PTR_LAB_00e64588), every function in rva 0x3e5bc0..0x3e7700 (the class's code is somewhere in that block; some
+> functions may belong to neighbouring classes) and what they call. Its own vtable entries are at rva 0x3e5cb0
+> (+0x50), 0x3e5d40 (+0x158), 0x3e5f60 (+0xf8), 0x3e7600 (+0x10), 0x3e7640 (+0x18); the rest are inherited.
+> Quoting functions only by the `rva=0x…` of their `// ====` line or their FUN_ name:
+> 1. Which functions belong to CLaserBeam and which to its settings; what each does (init from settings, per-frame
+>    update, aiming / raycast, damage, rendering, start / stop).
+> 2. The layout of CLaserBeam (0x140) and SLaserBeamData (0xb0) as far as the code shows: a C struct with offsets
+>    (length, width, damage, colour, owner / target, state).
+> 3. How a beam is started, aimed and stopped: what a caller must set or call (a world position and direction? an owner
+>    object? a target?), and whether it damages what it hits by itself.
+> 4. What creating one from outside needs: the create function's argument, how the settings are attached, and how the
+>    object is added to the world (any register / spawn call seen here).
+> 5. Functions worth exporting next (callers of the create function, the code that reads SLaserBeamData, whatever
+>    spawns it in a mission) and why.
+> Mark guesses as guesses.
+
+### Second CLaserBeam pass (beam4)
+
+The first answer mixed four classes. The block 0x3e5bc0..0x3e7700 holds four vtables (rva 0xd64588 CLaserBeam,
+0xd646f8, 0xd648c8, 0xd64a38, each with its own destructor pair) and the classes next to LASER_BEAM in the class
+records are the proxy sites (PROXY_SITE_BASE .. SYSTEMIC_MISSION_PROXY_SITE, create 0x2c72b0..0x2c7540); the state
+machine 0x3e6390 / 0x3e66f0 / 0x3e6760 and the proximity code belong to them. CLaserBeam's own vtable entries are
+only 0x3e7600 / 0x3e7640 (destructors), 0x3e5cb0 (+0x50), 0x3e5f60 (+0xf8), 0x3e5d40 (+0x158, builds an effect
+through 0x3e55f0); the other 39 come from CFlare and the base object. Nothing calls the create functions directly
+(they are reached through the class records) and no package names the beam in text.
+
+```
+"C:\ghidra\support\analyzeHeadless.bat" C:\Temp\ghidra_iss iss -process eboot.elf -noanalysis -scriptPath "C:\Games\repo\inFAMOUS-Second-Son-PC-Edition\tools\ghidra" -postScript ExportFunctions.java C:\Temp\powers_out beam4 0x2c7230 0x3e5c20 0x3e5cb0 0x3e5d40 0x3e5f60 0x3e7600 0x3e7640 0x3e55f0 0x5aa400 0x5aa490 0x5aa510 0x5aa530 0x5ab020 0x5ad880 0x5ad890 0x5ad420 0x5ad430 0x5ae010 0x5ae020 0x5ae2c0 0x5ae530 0x5ae5d0 0x6acc80 callees
+```
+
+Prompt for ChatGPT (attach beam4_decomp.txt):
+
+> Second pass on CLaserBeam (inFAMOUS Second Son, PS4; FUN_00XXXXXX = rva 0x00XXXXXX - 0x100000). Correction to your
+> last answer: the block 0x3e5bc0..0x3e7700 holds four classes, and 0x3e6390 / 0x3e66f0 / 0x3e6760 / 0x3e6af0 belong
+> to the proxy-site classes, not to CLaserBeam. CLaserBeam (class record: size 0x140, allocated 0x150 by its create
+> function rva 0x2c7230; derived from CFlare, a light-effect object) has only these functions of its own: constructor
+> 0x3e5c20 (vtable PTR_LAB_00e64588), destructors 0x3e7600 / 0x3e7640, vtable +0x50 = 0x3e5cb0, +0xf8 = 0x3e5f60,
+> +0x158 = 0x3e5d40 (which calls 0x3e55f0). The other vtable entries are inherited; the attached file has the CFlare
+> ones (0x5aa400 is the CFlare constructor; 0x5aa490 .. 0x5ae5d0 are its vtable entries), 0x6acc80, and the callees
+> of all of these. Its settings type LASER_BEAM_DATA (type id 0x277) is built by 0x2d3850 / 0x3e5bc0 (fields 0x90 ..
+> 0xc4 on top of a base). Quoting functions only by the `rva=0x…` of their `// ====` line or FUN_ name:
+> 1. What CFlare is and does: its fields, how it is placed (transform, parent object / bone), shown and updated.
+> 2. What CLaserBeam adds: what 0x3e5d40 / 0x3e55f0 build (geometry? a ray? its length from a raycast or from the
+>    settings?), what 0x3e5cb0 and 0x3e5f60 do, which settings fields it reads (offset, use).
+> 3. Whether anything here hits or damages what the beam touches (raycast, collision, damage call), or if it is
+>    visual only.
+> 4. What code outside the game would need to show a beam from a point in a direction: create (0x2c7230), the
+>    settings pointer (+0x28?), the transform fields, and the call that adds it to the world / starts updating it.
+> 5. Functions to export next and why.
+> Mark guesses as guesses.
+
+### What beam4 shows (read without ChatGPT)
+
+- **The FLARE family displays a resource at a place.** `0x3e55f0` is shared by every object of type 118..126 (FLARE,
+  LASER_BEAM, the proxy sites: `type - 0x76 < 9`). It takes a resource from the registry at eboot+0x1e2cfd0, makes an
+  instance of its parts (the list at resource+0x10, 0x20 bytes each; count at +0x18 / +0x28) and places them at the
+  object's world matrix (vtable +0x100) times a local matrix.
+- **CFlare's placement:** position at +0x100, rotation quaternion at +0x110 (`0x5ab020`, vtable +0x100, builds the
+  matrix); it can hang from another object: parent at +0x38, bone index at +0xec (-1 = none). Vtable +0x30
+  (`0x5ae530`) sets the parent and bone, then calls +0x150 (`0x5ae5d0`).
+- **CLaserBeam adds only the build:** settings at +0x28. `0x3e5cb0` (vtable +0x50) calls +0x158 when the settings'
+  state (+0xc0) is 1. `0x3e5d40` (+0x158) looks the resource up by two 64-bit ids in the settings (+0x00 and +0xb0,
+  both -1 when new), with a local offset vector at settings +0xa0 and settings +0x90, and keeps the built instance
+  (+0x130 is checked before rebuilding; +0x140 is passed along). `0x3e5f60` (+0xf8) hangs a 16-byte helper at +0xd0.
+- **No hits or damage:** nothing in CLaserBeam or the CFlare code exported here raycasts, collides or damages. The beam
+  object is a visual that can be attached to a bone; a beam power's damage would come from the power that fires it.
+- **The missing piece is the resource:** which resource ids a LaserBeam settings object held. No package names the
+  beam in text, so the original beam effect may not ship; a substitute (another neon effect) can be given instead.
+
+## Other cut powers
+
+By what survives in the eboot's big name table (rva 0xdac120) and code:
+
+- **PassiveShield**: natives `SHIELD` (used only by concrete_bishop.xpps, on another object) and `MAX_SHIELD_POINTS`
+  (called by core_common.sprig and hero.xpps), events `ShieldUp` / `ShieldDamage` / `ShieldDown`, a hint
+  `ShieldMonitor`, names `SmokeShield` .. `TvShieldBreak`. Live code: the power owner's +0x1ee50 (current) / +0x1ee54
+  (max, from `MAX_SHIELD_POINTS`), +0x1ee58 (recharge delay), +0x1ee5c (rate), curves at +0x1ee60 / +0x1ee70 /
+  +0x1ee80; damage absorbed first in 0x215530, recharged per frame in 0x20ab30, refilled by 0x213680 and on a power
+  switch (0x2067d0). Not yet known whether the shipped game sets a non-zero maximum (Power Logger 0.2 logs it).
+- **LaserBeam**: probably not the power's own object; `LaserBeamFire` / `LaserBeamRetract` / `LaserBeamMsnCbcAtrium`
+  sit with `GlassPlatform`, `Searching`, `Alert`, `Spin`, `E3Demo` (a level object's states).
+- **DrainObject**: events `DrainStart` / `DrainObject` / `DrainFailed`, native `SET_DRAIN_HANDLER`; slot 10 is refused
+  by the power factory.
+- **TvSummonAngel, HealOther, ConcretePull, TvMeleeGood / Evil**: names only.
+- **Paper (Paper Trail)**: `celia.xpps` (Celia, effects `pwr_paper_flutter_pages_*`), two scenes, four hero flavours;
+  no paper power code or POWERK entry.
+
+## Power sets
+
+Found from the drain natives (`sets1`–`sets1d`, read without ChatGPT):
+
+```
+"C:\ghidra\support\analyzeHeadless.bat" C:\Temp\ghidra_iss iss -process eboot.elf -noanalysis -scriptPath "C:\Games\repo\inFAMOUS-Second-Son-PC-Edition\tools\ghidra" -postScript ExportFunctions.java C:\Temp\powers_out sets1 0x1adc0 0x216e0 0x1c430 0x22cc0 callees depth:2
+... sets1b 0x3e0430 0x22d580 0x22b490 0x22b4f0 0x22b760 0x22b7e0 0x22d930 0x22d790 0x22d820 0x22d9c0 0x22b820 0x22faf0 field:0x1040 field:0x1a5b8
+... sets1c 0x2143d0 0x20cef0 0x2b5950 0x214c60 0x214e30 0x214e40 callers:0x2143d0
+... sets1d 0x1e35f0 0x1e3600 0x1e2eb0 0x5f8eb0 0x2064e0
+```
+
+**Where the current set lives.** One `int` in the game's global power state, the same object as the unlock flags:
+**eboot + 0xefacf8 + 0xe4**. It is not in the power owner, so it belongs with the save's power data.
+
+| rva | What | Pin |
+|---|---|---|
+| 0x1e35f0 | get the current set: `return [rdi + 0xe4]` (rdi = eboot + 0xefacf8) | 7 bytes, too short to hook |
+| 0x1e3600 | write it; when it changes and `+0x20ac9` is set, counts a change at `+0x20acc` / `+0x20ad0` (save tracking) | branch at byte 6, not hookable |
+| 0x20cef0 | wrapper: get the current set | 12 bytes |
+| 0x2143d0 | **switch set**: owner rdi, new set esi. Does nothing if unchanged; else writes it (0x1e3600), sends a script event (hash 0x1ac77d737a6da446), refreshes the hero's per-set items (0x2064e0), special-cases set 4 on either side, posts message 0x87 with old and new set | size 349, FNV `0x576009e19434ecc4`, prologue 18 (no branch) |
+| 0x2b5950 | set id → bit: `1 << id` | |
+
+**Who switches sets** (every caller of 0x2143d0):
+- 0x22d9c0, the drain controller's update: when the drained source's set (`source settings + 0x50`, copied to
+  controller + 0x440) is not 6 or 7, its bit is in the mask at eboot + 0x7d3bd04, and it differs from the current
+  set. Then it also refills energy (0x214c60, owner + 0x1a1e8) and checks one unlock slot per set: set 0 → slot 79,
+  1 → 20, 3 → 141, 4 → none, others → none.
+- 0x2013d0, switching between sets with buttons: a table at eboot + 0x99eb40 of `{unlock slot, button, set}`:
+  `{19, 0x23, 1}`, `{78, 0x24, 0}`, `{140, 0x25, 3}`; a second mode cycles the same three sets (table at 0x99eb20,
+  `{set, slot}` pairs, `% 3`).
+- 0x3de4b0: picks a random set among those whose bit is in a mask, over ids **0 to 5**; writes it directly with
+  0x1e3600 (no event) when eboot + 0x1d0cfe0 is 0.
+
+**Set ids, as the code uses them:** neon 0, smoke 1, video 3 (the button table). Concrete is not in the button table
+and is the one set special-cased by the switch, so likely 4 (Set Probe confirms). **Id 2 is not used by any shipped
+set but has entries in the per-set tables.**
+
+**Per-set tables found so far:**
+
+| Where | Entries | Content |
+|---|---|---|
+| eboot + 0xda0a70 (data) | 8 (`0x56a4c0(…, 8, table)`) | 138, 141, **139**, 140, 142, −1, −1, −1: ids 0–4 have a value, 5–7 none |
+| eboot + 0x9a0220 (rodata) | 8 | floats 1.3, 0.4, 0, 1.3, 0, 0, 0.4, 0.4 (per set, used by the drain controller's finish) |
+| drain controller (owner + 0x1040, 0x4c0 bytes, made by 0x22cc0 / 0x214290) | **8** (count 8 written at +0x428) | per-set drain blocks of 0x78 bytes from +0x68: up to 2 effect entries of 0x20 at +0x70 (count at +0xb0, `< 2`), parameters at +0xc0..+0xd8; filled by SET_DRAIN_PARAMS (0x22d650) and SET_DRAIN_HANDLER (0x22d580) with the set as their first argument |
+| owner + 0x1a0a0 (array, count + 0x1a0a8) | any | `{set or −1, item, value}` of 0x18 bytes: the hero's items, refreshed by 0x2064e0 for the current set and for −1 (all sets) |
+
+So the drain code is built for 8 sets and the per-set data table for 8, with ids 0–4 filled. A fifth set (approach 1)
+may need no table growth at all, and id 2 is the first candidate for approach 2.

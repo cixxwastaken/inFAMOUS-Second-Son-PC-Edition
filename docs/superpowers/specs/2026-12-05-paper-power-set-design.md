@@ -85,3 +85,25 @@ Paper is the first; what is learned here is the way later types get built.
 - The order of research inside step 1, the Ghidra passes, and how findings are tested in the game (log-only mods like
   Power Logger first).
 - What "unlocks Paper" writes, as long as anti-goal 3 holds.
+
+## Research outcome
+
+From part 1 (`tools/ghidra/README.md`, sections "Power sets" and "Power effects"):
+
+- **Approach 1, a real fifth set, on set id 5** (the game's "Unused"). No table has to be moved or grown: every array
+  indexed by set holds 8 entries (owner + 0x16e0 power lists, owner + 0x1f740 and + 0x1f788, the drain controller's
+  blocks, eboot + 0xda0a70, eboot + 0x9a0220), the unlock mask is 32 bits and the random pick covers 0 to 5. Id 5's
+  entry in eboot + 0xda0a70 is −1 (no value); part 2 checks what that table feeds and gives Paper a value if needed.
+- **The current set** is one int at eboot + 0xefacf8 + 0xe4; **the switch** is eboot + 0x2143d0 (owner, set);
+  **unlocking** is a bit in the mask at eboot + 0x7d3bd04, rebuilt from a grant list by eboot + 0x3de0b0. F3 adds
+  Paper's bit (a grant, or the bit after each rebuild); F4 calls the switch with 5, or with the previous set.
+- **Paper's powers** go in Paper's own power list (owner + 0x16e0 + 5 × 0x18), set up through eboot + 0x213b50 in
+  unused POWERK slots with neon's arguments, and unlocked through the unlock check (as LaserBeamTest did).
+- **Looks:** a power's look and sound come from its data record (rcx) with its script (r8); smoke's pair on neon's
+  bolt fired smoke's bolt. So a Paper power gets its look from **its own record**: a copy of neon's record whose
+  effect references point at Celia's paper effects. Which record fields reference effects, and how Celia's effects
+  get loaded (a set's effects appear to load only once the save has the set), are part 2's first research step. Until
+  then every Paper power keeps neon's look.
+- **Code that names sets one by one** (about 15 functions: drain unlock checks, button switching, concrete's special
+  cases, HUD and messages) sends Paper down its default path; part 2 checks each.
+- Not a layer over neon: Paper is its own set id with its own list and slots.

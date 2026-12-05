@@ -362,3 +362,31 @@ has to check case by case:
 | 0x2143d0 | the switch: extra step when leaving or entering 4 (concrete) |
 | 0x2e5e0, 0x20deb0, 0x2590b0, 0x266310, 0x208520, 0x20d790, 0x210360, 0x4e9d60, 0x4f4210, 0x4f8ef0 | `== 0 / 1 / 3 / 4` checks: per-set behaviour (concrete's 4 the most common) |
 | 0x264430, 0x265600, 0x556090 | pass the set on (HUD / messages: 0x5f8000, 0x365b20) |
+
+## Power effects (Task 5, Effect Probe)
+
+What decides how a power looks and sounds, found by giving neon's bolt (slot 90, role 10) another bolt's setup
+arguments with `sdk/examples/effect_probe` (choice in `mods\Effect Probe\effect_probe.txt`):
+
+| Run | Neon's bolt got | Result |
+|---|---|---|
+| 0.1 | video's rcx only | crash on firing: eboot+0x5ae5ae reads through a null pointer |
+| 0.3 | video's rcx and r8 | the same crash, inside eboot+0x220be0 (launches the bolt's projectile): no projectile object |
+| 0.4 | **smoke's rcx and r8** | **neon's bolt button fired smoke's bolt, its look and its sound**; no crash |
+
+- **rcx is the power's data record** (a 64-bit pointer into the script data, 0x200+ bytes, one class for all bolts:
+  same first qword), **r8 the script function** that runs it (a hash). They belong together: a record with another
+  power's script crashes.
+- The slot, role and everything the owner keeps per slot stay neon's: the swapped bolt fired from neon's bolt button,
+  as a neon power.
+- Video's bolt crashed where smoke's worked most likely because a set's projectiles and effects are only loaded once
+  the save has the set (this save had smoke and neon only; concrete's bolt, also not unlocked, uses the very record
+  video's does). **Paper's effects must be loaded before a Paper power uses them.**
+- The script data moves between runs (by 0xc0 once), so records are found in the run, never saved.
+- The record holds pointers to other records in the script data (+0x40, +0x48, +0x80 to +0xb8, +0x100) and, from about
+  +0x148, a list of `{type, entry}` pairs (neon's type 0x200837068, smoke's 0x200837170, video's 0x2008367d0, entries
+  0x219c7xxxx). None of these points to readable text: the names are elsewhere. Which of them name the effects and
+  sounds is part 2's first question.
+
+Log of the smoke run, for the record fields: `smoke bolt rcx 0x22a0c9180 r8 0x7d91df2c367da7`,
+`neon bolt rcx 0x22a0c9900 r8 0xf7c7315f03ad536`, then the 0x200-byte dumps (`effect_probe: smoke record +0x...`).

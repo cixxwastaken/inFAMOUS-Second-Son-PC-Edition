@@ -45,8 +45,8 @@ Part 1, research ([plan](docs/superpowers/plans/2026-12-05-paper-power-set-resea
 - [x] 2. Set Probe: neon 0, smoke 1 confirmed (video 3 and concrete 4 need a later save); unlocked-set mask at eboot + 0x7d3bd04
 - [x] 3. Every per-set table and its size: all sized for 8 sets, none needs growing
 - [x] 4. Reserved set ids: the enum is Laser 0, Smoke 1, **Steel 2 (cut)**, TV 3, Concrete 4, **Unused 5**
-- [ ] 5. How a power chooses its effects (Effect Probe)
-- [ ] 6. Decision: fifth set, reserved id, or stop
+- [x] 5. How a power chooses its effects: its data record (rcx) with its script (r8); smoke's on neon's bolt button fired smoke's bolt, look and sound
+- [x] 6. Decision: go, as a fifth set on id 5 (spec: Research outcome)
 
 Part 2, the Paper mod (planned from part 1's outcome):
 - [ ] Paper as a set the game knows, with its per-set entries

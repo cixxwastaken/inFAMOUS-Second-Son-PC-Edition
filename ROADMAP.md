@@ -37,7 +37,7 @@ mods, custom content, custom missions and custom powers, all as mods that leave 
 
 ### Paper: a fifth power set
 Spec: [docs/superpowers/specs/2026-12-05-paper-power-set-design.md](docs/superpowers/specs/2026-12-05-paper-power-set-design.md).
-A real fifth set (lead) or a reserved set id (backup); never a layer over neon. Neon's moves in Paper's own slots,
+A real fifth set using the game's spare set id **5 ("Unused")**; id 2 stays free for Steel. Never a layer over neon. Neon's moves in Paper's own slots,
 Celia's paper effects, F3 unlocks Paper and F4 makes it active.
 
 Part 1, research ([plan](docs/superpowers/plans/2026-12-05-paper-power-set-research.md)):

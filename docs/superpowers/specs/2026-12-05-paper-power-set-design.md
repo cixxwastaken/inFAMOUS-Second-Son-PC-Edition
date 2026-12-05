@@ -74,6 +74,9 @@ Paper is the first; what is learned here is the way later types get built.
 - F4 does nothing until F3 has unlocked Paper; pressed while Paper is active, it switches back to the set Delsin had
   before.
 - Paper's numbers (damage, costs, ranges, ammo) are neon's in the first version.
+- **Paper's set id is 5** (the game's own "Unused" id), decided by the user after the research found the set list
+  Laser 0, Smoke 1, Steel 2, TV 3, Concrete 4, Unused 5. Id 2 is the cut Steel set and stays free for restoring it.
+  Id 5 has room in every per-set array; its entry in eboot + 0xda0a70 is −1 and may need a value.
 
 ## Left to the builder
 

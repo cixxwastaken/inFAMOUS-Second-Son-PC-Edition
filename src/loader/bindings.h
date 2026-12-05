@@ -87,6 +87,9 @@ public:
     const Binding* Find(std::string_view nid, std::string_view library, std::string_view module) const;
     /// Binding whose `address` or `implementation` equals `address` (snapshots, diagnostics).
     const Binding* FindByAddress(u64 address) const;
+    /// Points a bound import at `address` instead (the mod loader's frame hook); returns the address it had, or 0
+    /// when the import is not bound (then nothing changes).
+    u64 Redirect(std::string_view nid, std::string_view library, std::string_view module, u64 address);
 
     OwnerCounts Counts() const;
     std::span<const Binding> All() const {

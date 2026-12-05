@@ -93,6 +93,7 @@
 #include "loader/image_file.h"
 #include "loader/linker.h"
 #include "loader/snapshot.h"
+#include "mods/mods_bootstrap.h"
 #include "runtime/cpu/exceptions.h"
 #include "runtime/cpu/fs_patcher.h"
 #include "runtime/exports.h"
@@ -597,6 +598,7 @@ void RunPhase0Loader(const App::Config& cfg, Core::Linker& linker, const std::st
     if (linker.LoadModule(guest_eboot_path) == -1) {
         Fatal(fmt::format("failed to load {}", guest_eboot_path));
     }
+    SSPC_LOG(Mods, Info, "mods: not loaded with the shadPS4 loader (--loader phase0)");
     SSPC_LOG(Loader, Info, "loaded {} (shadPS4 Core::Linker), starting guest", guest_eboot_path);
     // Core::Linker::Execute's main-thread lambda keeps a reference to `args`: it must outlive us.
     static const std::vector<std::string> args{guest_eboot_path};
@@ -852,6 +854,8 @@ void RunSspcLoader(const App::Config& cfg, const std::string& guest_eboot_path,
         // manager's own start-up test runs instead.
         std::quick_exit(Listed(cfg.native_groups, "memory") ? RunNativeMemorySelfTest(cfg) : RunSelfTest(cfg));
     }
+    // Mods (src/mods): found now, so the flip imports can run the plugins' frame callbacks before the eboot is linked
+    Mods::PrepareForGame(cfg, bindings);
 
     static std::unique_ptr<Loader::Host> host = CreateLoaderHost();
     static Loader::Linker linker(*host, bindings,
@@ -958,6 +962,8 @@ void RunSspcLoader(const App::Config& cfg, const std::string& guest_eboot_path,
     // reconstructed engine functions replace the game's own. Installed last, so a function another switch already
     // hooked no longer hashes and is left alone.
     NativeEngine::InstallFromEnvironment(linker.GetModule(eboot_index)->Base(), cfg.logs_dir);
+    // Code plugins last: their hooks go on top of SecondSonPC's own (src/mods/hook_chain.h)
+    Mods::LoadPluginsForGame(linker.GetModule(eboot_index)->Base(), linker.GetModule(eboot_index)->aligned_base_size);
     SSPC_LOG(Loader, Info, "loaded {} (SecondSonPC Loader), starting guest", guest_eboot_path);
     linker.Execute({guest_eboot_path}, [] { Runtime::Sysmodule::PreloadForLibkernel(); }, {});
 }

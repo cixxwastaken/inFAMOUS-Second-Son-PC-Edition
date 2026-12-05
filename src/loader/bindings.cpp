@@ -267,6 +267,19 @@ const Binding* Bindings::Find(std::string_view nid, std::string_view library,
     return nullptr;
 }
 
+u64 Bindings::Redirect(std::string_view nid, std::string_view library, std::string_view module, u64 address) {
+    for (auto& b : bindings_) {
+        if (b.owner != Owner::Lle && b.address != 0 && nid == b.info->nid && library == b.info->library &&
+            module == b.info->module) {
+            const u64 previous = b.address;
+            b.address = address;
+            by_address_[address] = &b;
+            return previous;
+        }
+    }
+    return 0;
+}
+
 const Binding* Bindings::FindByAddress(u64 address) const {
     const auto it = by_address_.find(address);
     return it != by_address_.end() ? it->second : nullptr;

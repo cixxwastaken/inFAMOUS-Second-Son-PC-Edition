@@ -2,7 +2,7 @@
  * creates - eboot+0x213b50, reached from the script function SET_POWER_TRAIT - with its slot, the slot's name from the
  * game's own POWERK name table, and the other arguments, so the game's real power setup can be read from the log:
  *
- *     [Power Logger] power_logger: slot 99 LaserStasisGrenade owner 0x... role 2 ecx 0x... r8 0x... r9 0x... | ...
+ *     [Power Logger] power_logger: slot 99 LaserStasisGrenade owner 0x... role 2 rcx 0x... r8 0x... r9 0x... | ...
  *
  * It changes nothing (the original always runs). */
 #include <stdio.h>
@@ -11,7 +11,7 @@
 #include <sspc_plugin.h>
 
 /* FUN_00313b50: the machine code shows owner in rdi (mov r13,rdi), slot in esi (mov r15d,esi; cmp r15d,10;
- * cmp r15d,0xc0) and a float in xmm0 (Ghidra's param_1); then edx (a per-set role: 10, 2, 11, 12, 13), ecx, r8, r9,
+ * cmp r15d,0xc0) and a float in xmm0 (Ghidra's param_1); then edx (a per-set role: 10, 2, 11, 12, 13), rcx (64-bit), r8, r9,
  * and four more on the stack. */
 static const SspcFunction kCreatePower = {0x213b50, 310, 17, 0xb63efcbbb4a8c8b1ull, 0, 0};
 /* POWERK name table: 8-byte pointers. A slot's name is entry slot + 2: the slots match the game's scripts
@@ -38,9 +38,9 @@ static int CreatePowerPre(SspcRegs* regs, void* user) {
     const int slot = (int)(uint32_t)regs->rsi;
     char line[384];
     snprintf(line, sizeof(line),
-             "power_logger: slot %d %s owner 0x%llx role %u ecx 0x%x r8 0x%llx r9 0x%llx | s0 0x%llx s1 0x%llx "
+             "power_logger: slot %d %s owner 0x%llx role %u rcx 0x%llx r8 0x%llx r9 0x%llx | s0 0x%llx s1 0x%llx "
              "s2 0x%llx s3 0x%llx",
-             slot, PowerName(slot), (unsigned long long)regs->rdi, (unsigned)regs->rdx, (unsigned)regs->rcx,
+             slot, PowerName(slot), (unsigned long long)regs->rdi, (unsigned)regs->rdx, (unsigned long long)regs->rcx,
              (unsigned long long)regs->r8, (unsigned long long)regs->r9, (unsigned long long)stack[0],
              (unsigned long long)stack[1], (unsigned long long)stack[2], (unsigned long long)stack[3]);
     g_api->log(SSPC_LOG_INFO, line);

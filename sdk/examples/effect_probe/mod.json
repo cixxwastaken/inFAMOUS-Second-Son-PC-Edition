@@ -1,0 +1,9 @@
+{
+    "name": "Effect Probe",
+    "version": "0.1",
+    "author": "SecondSonPC",
+    "description": "Experiment, changes the game: gives neon's bolt one of video's bolt's setup arguments (chosen in effect_probe.txt: 0 none, 1 rcx, 2 r8, 3 both) to find which one decides a power's look.",
+    "game": "iss",
+    "plugin": "plugin.dll",
+    "api": 1
+}

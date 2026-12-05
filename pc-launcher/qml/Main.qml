@@ -115,6 +115,7 @@ Window {
     Shortcut { sequence: "Ctrl+2"; onActivated: win.page = "settings" }
     Shortcut { sequence: "Ctrl+3"; onActivated: win.page = "saves" }
     Shortcut { sequence: "Ctrl+4"; onActivated: win.page = "diagnostics" }
+    Shortcut { sequence: "Ctrl+5"; enabled: Mods.available; onActivated: win.page = "mods" }
     Shortcut { sequence: "Ctrl+S"; enabled: GameSettings.dirty; onActivated: GameSettings.save() }
 
     // --screenshot: render once the art, the pages and the diagnostics have settled, save, exit

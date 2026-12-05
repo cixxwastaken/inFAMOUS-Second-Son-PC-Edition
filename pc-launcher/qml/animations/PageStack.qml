@@ -41,5 +41,6 @@ Item {
     Slot { name: "home"; sourceComponent: stack.home }
     Slot { name: "settings"; sourceComponent: Component { SettingsPage {} } }
     Slot { name: "saves"; sourceComponent: Component { SavesPage {} } }
+    Slot { name: "mods"; sourceComponent: Component { ModsPage {} } }
     Slot { name: "diagnostics"; sourceComponent: Component { DiagnosticsPage {} } }
 }

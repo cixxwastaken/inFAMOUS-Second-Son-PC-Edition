@@ -14,6 +14,7 @@
 #include "detection/GameDetector.h"
 #include "diagnostics/DiagnosticsManager.h"
 #include "launch/ProcessManager.h"
+#include "mods/ModManager.h"
 #include "saves/SaveManager.h"
 #include "settings/SettingsManager.h"
 
@@ -78,6 +79,7 @@ public:
     SettingsManager* settings() { return &settings_; }
     ProcessManager* process() { return &process_; }
     SaveManager* saves() { return &saves_; }
+    ModManager* mods() { return &mods_; }
     DiagnosticsManager* diagnostics() { return &diagnostics_; }
 
     QString status() const;
@@ -166,6 +168,7 @@ private:
     SettingsManager settings_;
     ProcessManager process_;
     SaveManager saves_;
+    ModManager mods_;
     DiagnosticsManager diagnostics_;
 };
 

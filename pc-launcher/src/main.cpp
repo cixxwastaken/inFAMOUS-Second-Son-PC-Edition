@@ -97,6 +97,7 @@ int main(int argc, char** argv) {
     engine.rootContext()->setContextProperty(QStringLiteral("GameSettings"), launcher.settings());
     engine.rootContext()->setContextProperty(QStringLiteral("Game"), launcher.process());
     engine.rootContext()->setContextProperty(QStringLiteral("Saves"), launcher.saves());
+    engine.rootContext()->setContextProperty(QStringLiteral("Mods"), launcher.mods());
     engine.rootContext()->setContextProperty(QStringLiteral("Diag"), launcher.diagnostics());
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(2); }, Qt::QueuedConnection);
     engine.loadFromModule("Launcher", "Main");

@@ -23,6 +23,7 @@ constexpr quint32 RenderSwitch = 1u << 1;       // the engine's render size swit
 constexpr quint32 ResolutionPatch = 1u << 2;    // the game's display size patch: resolution and aspect ratio
 constexpr quint32 FreeFrameRate = 1u << 3;      // frame rates above 60 checked against the game's clock
 constexpr quint32 CameraHooks = 1u << 4;        // the game's own FOV and anti-aliasing sites (render_resolution.cpp)
+constexpr quint32 Mods = 1u << 5;               // the runtime's mod loader: <game>\mods (src/mods), the Mods page
 } // namespace GameCaps
 
 struct GameProfile {

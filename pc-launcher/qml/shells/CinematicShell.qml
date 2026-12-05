@@ -53,6 +53,7 @@ Item {
             NavButton { text: qsTr("Home"); iconName: "home"; selected: shell.page === "home"; onClicked: shell.navigate("home") }
             NavButton { text: qsTr("Settings"); iconName: "settings"; selected: shell.page === "settings"; onClicked: shell.navigate("settings") }
             NavButton { text: qsTr("Saves"); iconName: "saves"; selected: shell.page === "saves"; onClicked: shell.navigate("saves") }
+            NavButton { visible: Mods.available; text: qsTr("Mods"); iconName: "mods"; selected: shell.page === "mods"; onClicked: shell.navigate("mods") }
             NavButton { text: qsTr("Diagnostics"); iconName: "diagnostics"; selected: shell.page === "diagnostics"; onClicked: shell.navigate("diagnostics") }
         }
     }

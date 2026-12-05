@@ -35,6 +35,7 @@ add_library(launcher_core STATIC
     src/settings/SettingsManager.h src/settings/SettingsManager.cpp
     src/launch/ProcessManager.h src/launch/ProcessManager.cpp
     src/saves/SaveManager.h src/saves/SaveManager.cpp
+    src/mods/ModManager.h src/mods/ModManager.cpp
     src/diagnostics/DiagnosticsManager.h src/diagnostics/DiagnosticsManager.cpp
     src/system/FileUtils.h src/system/FileUtils.cpp
     src/system/SystemInfo.h src/system/SystemInfo.cpp

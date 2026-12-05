@@ -33,7 +33,7 @@ GameProfile MakeSecondSonProfile() {
         {"SSPC_R11_AQ_IMAGES", "1"},    {"SSPC_R11_AQ_ORDER_EPOCH", "1"},
     };
     p.caps = GameCaps::EngineHooks | GameCaps::RenderSwitch | GameCaps::ResolutionPatch | GameCaps::FreeFrameRate |
-             GameCaps::CameraHooks;
+             GameCaps::CameraHooks | GameCaps::Mods;
     return p;
 }
 

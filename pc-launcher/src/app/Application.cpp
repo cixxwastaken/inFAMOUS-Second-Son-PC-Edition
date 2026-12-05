@@ -147,6 +147,9 @@ void Application::useCandidate(const Candidate& c) {
     settings_.setGame(c.profile, c.configPath, exeDir, System::Query().gpus, System::Displays());
     saves_.setRussian(ru());
     saves_.setGame(c.profile, c.userDataDir);
+    mods_.setRussian(ru());
+    mods_.setGame(c.profile->has(GameCaps::Mods), c.gameDir, c.configPath, SettingsManager::UserFileFor(c.profile->productId),
+                  QDir(c.logsDir).filePath(c.profile->logFileName));
     process_.setRussian(ru());
     diagnostics_.setRussian(ru());
     diagnostics_.setGame(game_, &settings_);
@@ -157,6 +160,7 @@ void Application::useCandidate(const Candidate& c) {
         onGameStarted();
     }
     saves_.refresh();
+    mods_.refresh();
     diagnostics_.refresh();
 }
 
@@ -236,12 +240,14 @@ void Application::setLanguage(const QString& lang) {
     applyLanguage();
     settings_.setRussian(ru());
     saves_.setRussian(ru());
+    mods_.setRussian(ru());
     process_.setRussian(ru());
     diagnostics_.setRussian(ru());
     emit languageChanged();
     emit gameChanged();
     emit lastLaunchChanged();
     emit saves_.changed();
+    mods_.refresh(); // (its problems are worded in the language)
 }
 
 void Application::applyLanguage() {
@@ -327,6 +333,7 @@ void Application::onGameStarted() {
                                 : QStringLiteral("The game is running: settings and saves are read-only until it is closed.");
     settings_.setLocked(true, reason);
     saves_.setLocked(true);
+    mods_.setLocked(true);
     diagnostics_.setGameRunning(true);
     Log::Info(QStringLiteral("game process %1: %2").arg(process_.pid()).arg(process_.commandLine()));
     if (game_) prefs_.setValue(QStringLiteral("last/") + game_->profile->id + QStringLiteral("/time"), QDateTime::currentDateTime());
@@ -344,6 +351,7 @@ void Application::onGameFinished(int exitCode, qint64 seconds, bool early) {
     }
     settings_.setLocked(false, {});
     saves_.setLocked(false);
+    mods_.setLocked(false); // (refreshes: the run's results are in the log now)
     diagnostics_.setGameRunning(false);
     saves_.refresh();
     diagnostics_.refresh();

@@ -76,6 +76,7 @@ Item {
             NavButton { Layout.fillWidth: true; kind: "list"; text: qsTr("Home"); iconName: "home"; selected: shell.page === "home"; onClicked: shell.navigate("home") }
             NavButton { Layout.fillWidth: true; kind: "list"; text: qsTr("Settings"); iconName: "settings"; selected: shell.page === "settings"; onClicked: shell.navigate("settings") }
             NavButton { Layout.fillWidth: true; kind: "list"; text: qsTr("Saves"); iconName: "saves"; selected: shell.page === "saves"; onClicked: shell.navigate("saves") }
+            NavButton { Layout.fillWidth: true; kind: "list"; visible: Mods.available; text: qsTr("Mods"); iconName: "mods"; selected: shell.page === "mods"; onClicked: shell.navigate("mods") }
             NavButton { Layout.fillWidth: true; kind: "list"; text: qsTr("Diagnostics"); iconName: "diagnostics"; selected: shell.page === "diagnostics"; onClicked: shell.navigate("diagnostics") }
             Item { Layout.fillHeight: true }
             GameStatus { Layout.fillWidth: true; compact: true; visible: shell.page !== "home" && Game.state !== "idle" }
@@ -102,7 +103,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: shell.page === "home" ? App.gameName + " — PC Edition"
                 : shell.page === "settings" ? qsTr("Settings")
-                : shell.page === "saves" ? qsTr("Saves") : qsTr("Diagnostics")
+                : shell.page === "saves" ? qsTr("Saves")
+                : shell.page === "mods" ? qsTr("Mods") : qsTr("Diagnostics")
             color: Theme.textDim
             font.family: Theme.body
             font.pixelSize: Theme.px(13)

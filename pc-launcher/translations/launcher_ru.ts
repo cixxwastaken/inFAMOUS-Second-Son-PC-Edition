@@ -38,6 +38,11 @@
     </message>
     <message>
         <location filename="../qml/shells/CinematicShell.qml" line="56"/>
+        <source>Mods</source>
+        <translation>Моды</translation>
+    </message>
+    <message>
+        <location filename="../qml/shells/CinematicShell.qml" line="57"/>
         <source>Diagnostics</source>
         <translation>Диагностика</translation>
     </message>
@@ -51,24 +56,30 @@
     </message>
     <message>
         <location filename="../qml/shells/DesktopShell.qml" line="77"/>
-        <location filename="../qml/shells/DesktopShell.qml" line="104"/>
+        <location filename="../qml/shells/DesktopShell.qml" line="105"/>
         <source>Settings</source>
         <translation>Настройки</translation>
     </message>
     <message>
         <location filename="../qml/shells/DesktopShell.qml" line="78"/>
-        <location filename="../qml/shells/DesktopShell.qml" line="105"/>
+        <location filename="../qml/shells/DesktopShell.qml" line="106"/>
         <source>Saves</source>
         <translation>Сохранения</translation>
     </message>
     <message>
         <location filename="../qml/shells/DesktopShell.qml" line="79"/>
-        <location filename="../qml/shells/DesktopShell.qml" line="105"/>
+        <location filename="../qml/shells/DesktopShell.qml" line="107"/>
+        <source>Mods</source>
+        <translation>Моды</translation>
+    </message>
+    <message>
+        <location filename="../qml/shells/DesktopShell.qml" line="80"/>
+        <location filename="../qml/shells/DesktopShell.qml" line="107"/>
         <source>Diagnostics</source>
         <translation>Диагностика</translation>
     </message>
     <message>
-        <location filename="../qml/shells/DesktopShell.qml" line="84"/>
+        <location filename="../qml/shells/DesktopShell.qml" line="85"/>
         <source>Launcher %1 · %2</source>
         <translation>Лаунчер %1 · %2</translation>
     </message>
@@ -489,6 +500,100 @@
     </message>
 </context>
 <context>
+    <name>ModsPage</name>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="12"/>
+        <source>Problem</source>
+        <translation>Ошибка</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="13"/>
+        <source>Off</source>
+        <translation>Выключен</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="14"/>
+        <source>Loaded</source>
+        <translation>Загружен</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="15"/>
+        <source>Not loaded</source>
+        <translation>Не загружен</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="16"/>
+        <location filename="../qml/pages/ModsPage.qml" line="17"/>
+        <source>Data only</source>
+        <translation>Только данные</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="17"/>
+        <source>Not run yet</source>
+        <translation>Ещё не запускался</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="36"/>
+        <source>Mods</source>
+        <translation>Моды</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="46"/>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="47"/>
+        <source>Mods folder</source>
+        <translation>Папка модов</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="67"/>
+        <source>The game is running: mods can be changed once it is closed.</source>
+        <translation>Игра запущена: моды можно менять после её закрытия.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="91"/>
+        <source>Load mods</source>
+        <translation>Загружать моды</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="94"/>
+        <source>Off: the game starts without any mod. Changes take effect at the next start.</source>
+        <translation>Выключено: игра запускается без модов. Изменения действуют со следующего запуска.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="114"/>
+        <source>No mods yet. Put each mod in its own folder in the mods folder (a mod.json and its files), then refresh.</source>
+        <translation>Модов пока нет. Положите каждый мод в отдельную папку внутри папки модов (mod.json и его файлы) и нажмите «Обновить».</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="115"/>
+        <source>This game has no mod loader.</source>
+        <translation>У этой игры нет загрузчика модов.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="174"/>
+        <source>No code</source>
+        <translation>Без кода</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="192"/>
+        <source>Last run: %1</source>
+        <translation>Последний запуск: %1</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="193"/>
+        <source>by %1 · </source>
+        <translation>автор %1 · </translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ModsPage.qml" line="212"/>
+        <source>Mods load in folder-name order. Code mods (plugin.dll) run inside the game: install only mods you trust. Mod authors: sdk/README.md of SecondSonPC.</source>
+        <translation>Моды загружаются по алфавиту папок. Моды с кодом (plugin.dll) выполняются внутри игры: ставьте только те, которым доверяете. Авторам модов: sdk/README.md в SecondSonPC.</translation>
+    </message>
+</context>
+<context>
     <name>NeonShell</name>
     <message>
         <location filename="../qml/shells/NeonShell.qml" line="71"/>
@@ -507,6 +612,11 @@
     </message>
     <message>
         <location filename="../qml/shells/NeonShell.qml" line="74"/>
+        <source>Mods</source>
+        <translation>Моды</translation>
+    </message>
+    <message>
+        <location filename="../qml/shells/NeonShell.qml" line="75"/>
         <source>Diagnostics</source>
         <translation>Диагностика</translation>
     </message>

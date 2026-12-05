@@ -71,6 +71,7 @@ Item {
             NavButton { Layout.alignment: Qt.AlignHCenter; kind: "rail"; text: qsTr("Home"); iconName: "home"; selected: shell.page === "home"; onClicked: shell.navigate("home") }
             NavButton { Layout.alignment: Qt.AlignHCenter; kind: "rail"; text: qsTr("Settings"); iconName: "settings"; selected: shell.page === "settings"; onClicked: shell.navigate("settings") }
             NavButton { Layout.alignment: Qt.AlignHCenter; kind: "rail"; text: qsTr("Saves"); iconName: "saves"; selected: shell.page === "saves"; onClicked: shell.navigate("saves") }
+            NavButton { Layout.alignment: Qt.AlignHCenter; kind: "rail"; visible: Mods.available; text: qsTr("Mods"); iconName: "mods"; selected: shell.page === "mods"; onClicked: shell.navigate("mods") }
             NavButton { Layout.alignment: Qt.AlignHCenter; kind: "rail"; text: qsTr("Diagnostics"); iconName: "diagnostics"; selected: shell.page === "diagnostics"; onClicked: shell.navigate("diagnostics") }
             Item { Layout.fillHeight: true }
             Text {

@@ -79,6 +79,28 @@ RU = {
     "Quick actions": "Быстрые действия",
     "Reduce visual effects": "Уменьшить визуальные эффекты",
     "Refresh": "Обновить",
+    # the Mods page (ModsPage.qml)
+    "Mods": "Моды",
+    "Mods folder": "Папка модов",
+    "Load mods": "Загружать моды",
+    "Off: the game starts without any mod. Changes take effect at the next start.":
+        "Выключено: игра запускается без модов. Изменения действуют со следующего запуска.",
+    "The game is running: mods can be changed once it is closed.":
+        "Игра запущена: моды можно менять после её закрытия.",
+    "No mods yet. Put each mod in its own folder in the mods folder (a mod.json and its files), then refresh.":
+        "Модов пока нет. Положите каждый мод в отдельную папку внутри папки модов (mod.json и его файлы) и нажмите «Обновить».",
+    "This game has no mod loader.": "У этой игры нет загрузчика модов.",
+    "Problem": "Ошибка",
+    "Off": "Выключен",
+    "Loaded": "Загружен",
+    "Not loaded": "Не загружен",
+    "Data only": "Только данные",
+    "Not run yet": "Ещё не запускался",
+    "No code": "Без кода",
+    "Last run: %1": "Последний запуск: %1",
+    "by %1 · ": "автор %1 · ",
+    "Mods load in folder-name order. Code mods (plugin.dll) run inside the game: install only mods you trust. Mod authors: sdk/README.md of SecondSonPC.":
+        "Моды загружаются по алфавиту папок. Моды с кодом (plugin.dll) выполняются внутри игры: ставьте только те, которым доверяете. Авторам модов: sdk/README.md в SecondSonPC.",
     "Restore": "Восстановить",
     "Restore the saves of %1?": "Восстановить сохранения от %1?",
     "Revert": "Отменить",

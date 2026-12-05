@@ -434,11 +434,25 @@ bool InstallNativeMemory(const App::Config& cfg, s32 sdk_version, u32 psf_attrib
     GetSystemInfo(&system);
     const u64 granularity = system.dwAllocationGranularity;
     const u32 build = HostWindowsBuild();
-    Memory::Layout layout = Memory::GameLayout(HostRegions(granularity), static_cast<u32>(sdk_version), build,
-                                               granularity, cfg.extra_dmem_mib, cfg.extra_fmem_mib);
-    layout.commit = cfg.memory_commit_on_demand ? Memory::CommitMode::OnDemand : Memory::CommitMode::Upfront;
+    // Other threads of the process allocate while the layout is chosen (the GPU driver's CUDA part, started just
+    // before for DLSS, took 2 MiB at the chosen start in 2 of 5 launches): the regions are scanned again and the
+    // layout chosen anew when the range is no longer free by the time it is taken.
+    constexpr int kAttempts = 8;
+    Memory::Layout layout;
+    std::unique_ptr<Memory::VirtualMemory> vm;
     std::string error;
-    auto vm = Memory::VirtualMemory::Create(layout, &error);
+    for (int attempt = 1; attempt <= kAttempts && vm == nullptr; ++attempt) {
+        layout = Memory::GameLayout(HostRegions(granularity), static_cast<u32>(sdk_version), build, granularity,
+                                    cfg.extra_dmem_mib, cfg.extra_fmem_mib);
+        layout.commit = cfg.memory_commit_on_demand ? Memory::CommitMode::OnDemand : Memory::CommitMode::Upfront;
+        error.clear();
+        vm = Memory::VirtualMemory::Create(layout, &error);
+        if (vm == nullptr && attempt < kAttempts) {
+            SSPC_LOG(Memory, Warning, "--native memory: attempt {} of {}: {}; choosing the guest range again", attempt,
+                     kAttempts, error);
+            Sleep(10); // (lets the other thread finish its allocations)
+        }
+    }
     if (vm == nullptr) {
         SSPC_LOG(Memory, Critical, "--native memory: SecondSonPC's memory manager cannot take the guest address space: {}",
                  error);

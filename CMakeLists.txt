@@ -370,6 +370,48 @@ target_link_options(shadps4 PRIVATE /ENTRY:mainCRTStartup)
 # The standalone tests (sspc_settings_tests, sspc_engine_tests, sspc_native_engine_tests: the PC settings, and the
 # reconstructed engine code against the game's eboot.bin) are not in this tree: tag archive/tests-20261023.
 
+# The mod loader (src/mods, docs/superpowers/specs/2026-12-05-plugin-loader-design.md): its parts that need no game
+# (sspc_mods_core) and their tests (sspc_mods_tests: build\bin\sspc_mods_tests.exe, exit code = failed tests).
+add_library(sspc_mods_core STATIC
+    src/mods/hook_chain.cpp
+    src/mods/mod_manifest.cpp
+    src/mods/plugin_loader.cpp
+    src/mods/regs_stub.cpp
+)
+target_include_directories(sspc_mods_core PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/sdk/include)
+target_compile_definitions(sspc_mods_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(sspc_mods_core PRIVATE /utf-8 /W4)
+target_link_libraries(sspc_mods_core PUBLIC fmt::fmt SDL3::SDL3 PRIVATE Zydis::Zydis xbyak::xbyak)
+target_link_libraries(sspc_runtime PUBLIC sspc_mods_core)
+target_sources(sspc_runtime PRIVATE src/mods/mods_bootstrap.cpp) # (the loader start-up; uses Loader::Bindings)
+
+set(SSPC_MODS_TEST_SOURCES
+    tests/mods/fake_module.cpp
+    tests/mods/test_hook_chain.cpp
+    tests/mods/test_main.cpp
+    tests/mods/test_manifest.cpp
+    tests/mods/test_plugin_loader.cpp
+    tests/mods/test_regs_stub.cpp
+    # the runtime's hook code the mod loader builds on (sspc_runtime has them too; the tests do not link it)
+    src/base/log.cpp
+    src/engine/guest_hooks.cpp
+    src/engine/guest_probe.cpp
+)
+add_executable(sspc_mods_tests ${SSPC_MODS_TEST_SOURCES})
+target_include_directories(sspc_mods_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/sdk/include)
+target_compile_definitions(sspc_mods_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(sspc_mods_tests PRIVATE /utf-8 /W4)
+target_link_libraries(sspc_mods_tests PRIVATE sspc_mods_core fmt::fmt Zydis::Zydis xbyak::xbyak)
+set_target_properties(sspc_mods_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+# the tests' plugins: <bin>/mods_test_plugins/<name>.dll
+foreach(_plugin ok_plugin fail_plugin fault_plugin)
+    add_library(sspc_mods_test_${_plugin} SHARED tests/mods/plugins/${_plugin}.c)
+    target_include_directories(sspc_mods_test_${_plugin} PRIVATE ${CMAKE_SOURCE_DIR}/sdk/include)
+    set_target_properties(sspc_mods_test_${_plugin} PROPERTIES OUTPUT_NAME ${_plugin}
+                          RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/mods_test_plugins)
+    add_dependencies(sspc_mods_tests sspc_mods_test_${_plugin})
+endforeach()
+
 # Upscaling and frame generation (docs/UPSCALING_FRAME_GENERATION.md). The vendors' SDKs are not part of the sources:
 # they are put into third_party/upscalers by hand (README.md, Building from source: NVIDIA DLSS SDK headers +
 # nvsdk_ngx_s.lib, AMD FidelityFX API headers, NVIDIA Streamline headers, and the runtime DLLs copied next to

@@ -25,7 +25,12 @@ extraFlexibleMemoryMiB = 0         # added to the retail flexible memory budget
 userData = "userdata"              # /savedata0 -> userdata\home\<user>\savedata\CUSA00004\<dir>
 logs = "logs"                      # SecondSonPC.log, calls.json, bridge_shadps4.log
 
-[ShaderCache]                      # translated shaders and pipelines kept between runs: a level seen
+[Mods]                             # code plugins: <game>\<dir>\<Mod>\mod.json + plugin.dll (sdk\README.md)
+enabled = true                     # false: the mods folder is not read
+dir = "mods"                       # relative to the game's folder; no such folder = no mods, nothing loaded
+disabled = []                      # folder names of mods not to load, e.g. ["Hello Hooks"]
+
+[ShaderCache]                     # translated shaders and pipelines kept between runs: a level seen
                                    # before does not compile them again (docs\SHADER_CACHE.md)
 enabled = true
 dir = 'cache\shaders'              # <dir>\CUSA00004\<translator>-<GPU and driver>; SecondSonPC.exe

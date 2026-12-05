@@ -217,6 +217,12 @@ std::optional<Config> LoadConfig(const std::filesystem::path& root, std::vector<
     c.user_data_dir = resolve(user_data);
     c.logs_dir = resolve(logs);
 
+    std::string mods = "mods";
+    r.Bool("Mods", "enabled", c.mods_enabled);
+    r.String("Mods", "dir", mods);
+    r.Strings("Mods", "disabled", c.mods_disabled);
+    c.mods_dir = Utf8Path(mods).is_absolute() ? Utf8Path(mods) : c.game_dir / Utf8Path(mods);
+
     std::string shader_cache = "cache\\shaders";
     r.Bool("ShaderCache", "enabled", c.shader_cache);
     r.String("ShaderCache", "dir", shader_cache);

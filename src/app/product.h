@@ -14,4 +14,7 @@ static_assert(kWindowTitle.size() == 35 && kWindowTitle.substr(21, 3) == "\xE2\x
                   kWindowTitle.starts_with("inFAMOUS: Second Son ") && kWindowTitle.ends_with(" PC Edition"),
               "the window title is exactly \"inFAMOUS: Second Son <U+2014> PC Edition\" in UTF-8");
 
+/// The game a mod's mod.json must name ("game"): mods made for another game are not loaded (src/mods).
+inline constexpr std::string_view kModGameId = "iss";
+
 } // namespace SecondSon::App

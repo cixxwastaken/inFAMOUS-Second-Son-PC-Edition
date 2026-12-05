@@ -40,6 +40,11 @@ struct Config {
     std::filesystem::path user_data_dir; // /savedata0 lives under here (never the shadPS4 install)
     std::filesystem::path logs_dir;
 
+    // [Mods] — code plugins in <game>\mods\<Mod>\ (src/mods; this file only, not the user settings.toml)
+    bool mods_enabled = true;               // false: the mods folder is not read
+    std::filesystem::path mods_dir;         // [Mods] dir, relative to the game's folder ("mods")
+    std::vector<std::string> mods_disabled; // folder names of mods not to load
+
     // [Display]
     u32 window_width = 1280;
     u32 window_height = 720;

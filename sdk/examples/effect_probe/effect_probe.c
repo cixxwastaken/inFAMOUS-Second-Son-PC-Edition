@@ -10,7 +10,10 @@
  *   effect_probe.txt (next to the plugin), one number: 0 = change nothing, 1 = rcx, 2 = r8, 3 = both
  *
  * It swaps only when this run's neon rcx equals the saved one, so a pointer from another run is never used when the
- * script data moved. Log lines start with "effect_probe:". */
+ * script data moved. Log lines start with "effect_probe:". Both bolts' rcx records are logged (0x200 bytes each).
+ *
+ * Found in 0.1: choice 1 (video's rcx with neon's r8) crashes the game when the bolt fires (eboot+0x5ae5ae reads
+ * through a null pointer): rcx is the power's data record and r8's script function needs its own record. */
 #include <stdio.h>
 #include <windows.h>
 
@@ -61,6 +64,19 @@ static void SaveValues(unsigned long long video_rcx, unsigned long long video_r8
     }
 }
 
+/* Logs the first 0x200 bytes of the record rcx points to (read only, from this call's own register), 32 per line. */
+static void DumpRecord(const char* name, uint64_t record) {
+    char line[160];
+    for (int off = 0; off < 0x200; off += 32) {
+        const unsigned char* p = (const unsigned char*)(uintptr_t)(record + off);
+        int n = snprintf(line, sizeof(line), "effect_probe: %s +0x%03x ", name, off);
+        for (int i = 0; i < 32 && n < (int)sizeof(line) - 3; ++i) {
+            n += snprintf(line + n, sizeof(line) - n, "%02x", p[i]);
+        }
+        g_api->log(SSPC_LOG_INFO, line);
+    }
+}
+
 static int CreatePowerPre(SspcRegs* regs, void* user) {
     (void)user;
     const int slot = (int)(uint32_t)regs->rsi, role = (int)(uint32_t)regs->rdx;
@@ -70,6 +86,7 @@ static int CreatePowerPre(SspcRegs* regs, void* user) {
         snprintf(line, sizeof(line), "effect_probe: neon bolt rcx 0x%llx r8 0x%llx (choice %d)",
                  (unsigned long long)regs->rcx, (unsigned long long)regs->r8, g_choice);
         Log(line);
+        DumpRecord("neon record", regs->rcx);
         if (g_choice == 0) {
             return SSPC_CALL_ORIGINAL;
         }
@@ -94,6 +111,7 @@ static int CreatePowerPre(SspcRegs* regs, void* user) {
         snprintf(line, sizeof(line), "effect_probe: video bolt rcx 0x%llx r8 0x%llx (saved for the next run)",
                  (unsigned long long)regs->rcx, (unsigned long long)regs->r8);
         Log(line);
+        DumpRecord("video record", regs->rcx);
         if (g_neon_rcx != 0) {
             SaveValues(regs->rcx, regs->r8);
         }

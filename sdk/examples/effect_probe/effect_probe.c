@@ -4,76 +4,104 @@
  *
  * The power setup worker eboot+0x213b50 takes (xmm0, owner rdi, slot esi, role edx, rcx, r8, r9, three on the stack).
  * Neon's bolt and video's bolt differ only in rcx (a 64-bit pointer into the script data) and r8 (a script function
- * hash); their stack arguments are the same. Neon's bolt is set up before video's on every load, so the probe saves
- * what it sees in one run (effect_probe_values.txt next to the plugin) and uses it in the next:
+ * hash); their stack arguments are the same. Neon's bolt is set up before video's on every load, but in every run so
+ * far video's record lay exactly 0xbe0 bytes before neon's (the script data moves between runs, by 0xc0 once), so the
+ * probe uses neon's rcx - 0xbe0 when both records start with the same class pointer, and checks the offset again when
+ * video's bolt is set up. Video's script function hash (r8) is the same in every run:
  *
  *   effect_probe.txt (next to the plugin), one number: 0 = change nothing, 1 = rcx, 2 = r8, 3 = both
  *
- * It swaps only when this run's neon rcx equals the saved one, so a pointer from another run is never used when the
- * script data moved. Log lines start with "effect_probe:". Both bolts' rcx records are logged (0x200 bytes each).
+ * Log lines start with "effect_probe:". Both bolts' rcx records are logged (0x200 bytes each), with the text behind
+ * every pointer in them that leads to readable text (names of effects, sounds, scripts).
  *
  * Found in 0.1: choice 1 (video's rcx with neon's r8) crashes the game when the bolt fires (eboot+0x5ae5ae reads
- * through a null pointer): rcx is the power's data record and r8's script function needs its own record. */
+ * through a null pointer): rcx is the power's data record and r8's script function needs its own record.
+ *
+ * 0.2: the script data moved by 0xc0 between two runs, so values saved from an earlier run are not usable. */
 #include <stdio.h>
+#include <string.h>
 #include <windows.h>
 
 #include <sspc_plugin.h>
 
 static const SspcFunction kCreatePower = {0x213b50, 310, 17, 0xb63efcbbb4a8c8b1ull, 0, 0};
 enum { kNeonBolt = 90, kVideoBolt = 147, kBoltRole = 10 };
+static const uint64_t kVideoRecordBack = 0xbe0;              /* video's record = neon's - 0xbe0 (three runs) */
+static const uint64_t kVideoBoltScript = 0x95d8ef3ef3b3ddacull; /* video's r8, the same in every run */
 
 static const SspcApi* g_api;
-static char g_dir[MAX_PATH];
 static int g_choice;
-static int g_have_saved;
-static unsigned long long g_saved_neon_rcx, g_saved_video_rcx, g_saved_video_r8;
-static unsigned long long g_neon_rcx; /* this run's */
+static uint64_t g_neon_rcx; /* this run's */
 
 static void Log(const char* text) {
     g_api->log(SSPC_LOG_INFO, text);
 }
 
-static void PathOf(char* out, size_t size, const char* name) {
-    snprintf(out, size, "%s\\%s", g_dir, name);
-}
-
-static void ReadFiles(void) {
+static void ReadChoice(void) {
+    HMODULE self = NULL;
     char path[MAX_PATH + 32];
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCSTR)&ReadChoice, &self) ||
+        GetModuleFileNameA(self, path, MAX_PATH) == 0) {
+        return;
+    }
+    char* slash = strrchr(path, '\\');
+    if (slash == NULL) {
+        return;
+    }
+    strcpy_s(slash + 1, sizeof(path) - (size_t)(slash + 1 - path), "effect_probe.txt");
     FILE* f;
-    PathOf(path, sizeof(path), "effect_probe.txt");
     if (fopen_s(&f, path, "r") == 0) {
         if (fscanf_s(f, "%d", &g_choice) != 1 || g_choice < 0 || g_choice > 3) {
             g_choice = 0;
         }
         fclose(f);
     }
-    PathOf(path, sizeof(path), "effect_probe_values.txt");
-    if (fopen_s(&f, path, "r") == 0) {
-        g_have_saved = fscanf_s(f, "%llx %llx %llx", &g_saved_neon_rcx, &g_saved_video_rcx, &g_saved_video_r8) == 3;
-        fclose(f);
-    }
 }
 
-static void SaveValues(unsigned long long video_rcx, unsigned long long video_r8) {
-    char path[MAX_PATH + 32];
-    FILE* f;
-    PathOf(path, sizeof(path), "effect_probe_values.txt");
-    if (fopen_s(&f, path, "w") == 0) {
-        fprintf(f, "%llx %llx %llx\n", g_neon_rcx, video_rcx, video_r8);
-        fclose(f);
+/* true when [p, p + size) is committed, readable memory */
+static int Readable(uint64_t p, size_t size) {
+    MEMORY_BASIC_INFORMATION mbi;
+    if (p < 0x10000 || VirtualQuery((LPCVOID)(uintptr_t)p, &mbi, sizeof(mbi)) != sizeof(mbi)) {
+        return 0;
     }
+    const DWORD ok = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE;
+    return mbi.State == MEM_COMMIT && (mbi.Protect & ok) && !(mbi.Protect & PAGE_GUARD) &&
+           p + size <= (uint64_t)(uintptr_t)mbi.BaseAddress + mbi.RegionSize;
 }
 
-/* Logs the first 0x200 bytes of the record rcx points to (read only, from this call's own register), 32 per line. */
+/* Logs the first 0x200 bytes of the record rcx points to (read only), 32 per line, then the text behind each pointer
+ * in it that leads to at least 4 printable characters. */
 static void DumpRecord(const char* name, uint64_t record) {
-    char line[160];
+    char line[200];
+    if (!Readable(record, 0x200)) {
+        snprintf(line, sizeof(line), "effect_probe: %s 0x%llx is not readable", name, (unsigned long long)record);
+        Log(line);
+        return;
+    }
     for (int off = 0; off < 0x200; off += 32) {
         const unsigned char* p = (const unsigned char*)(uintptr_t)(record + off);
         int n = snprintf(line, sizeof(line), "effect_probe: %s +0x%03x ", name, off);
-        for (int i = 0; i < 32 && n < (int)sizeof(line) - 3; ++i) {
+        for (int i = 0; i < 32; ++i) {
             n += snprintf(line + n, sizeof(line) - n, "%02x", p[i]);
         }
-        g_api->log(SSPC_LOG_INFO, line);
+        Log(line);
+    }
+    for (int off = 0; off < 0x200; off += 8) {
+        const uint64_t q = *(const uint64_t*)(uintptr_t)(record + off);
+        if (!Readable(q, 64)) {
+            continue;
+        }
+        const char* t = (const char*)(uintptr_t)q;
+        int len = 0;
+        while (len < 63 && t[len] >= 32 && t[len] < 127) {
+            ++len;
+        }
+        if (len >= 4) {
+            snprintf(line, sizeof(line), "effect_probe: %s +0x%03x -> 0x%llx \"%.*s\"", name, off,
+                     (unsigned long long)q, len, t);
+            Log(line);
+        }
     }
 }
 
@@ -90,49 +118,38 @@ static int CreatePowerPre(SspcRegs* regs, void* user) {
         if (g_choice == 0) {
             return SSPC_CALL_ORIGINAL;
         }
-        if (!g_have_saved || g_saved_neon_rcx != regs->rcx) {
-            Log(g_have_saved ? "effect_probe: the script data moved since the saved run; nothing changed, run once more"
-                             : "effect_probe: no saved video values yet; nothing changed, run once more");
+        const uint64_t video = regs->rcx - kVideoRecordBack;
+        if (!Readable(regs->rcx, 8) || !Readable(video, 8) ||
+            *(const uint64_t*)(uintptr_t)video != *(const uint64_t*)(uintptr_t)regs->rcx) {
+            Log("effect_probe: no record of the same class 0xbe0 before neon's; nothing changed");
             return SSPC_CALL_ORIGINAL;
         }
         if (g_choice & 1) {
             snprintf(line, sizeof(line), "effect_probe: neon bolt rcx 0x%llx -> 0x%llx", (unsigned long long)regs->rcx,
-                     g_saved_video_rcx);
+                     (unsigned long long)video);
             Log(line);
-            regs->rcx = g_saved_video_rcx;
+            regs->rcx = video;
         }
         if (g_choice & 2) {
             snprintf(line, sizeof(line), "effect_probe: neon bolt r8 0x%llx -> 0x%llx", (unsigned long long)regs->r8,
-                     g_saved_video_r8);
+                     (unsigned long long)kVideoBoltScript);
             Log(line);
-            regs->r8 = g_saved_video_r8;
+            regs->r8 = kVideoBoltScript;
         }
     } else if (slot == kVideoBolt && role == kBoltRole) {
-        snprintf(line, sizeof(line), "effect_probe: video bolt rcx 0x%llx r8 0x%llx (saved for the next run)",
-                 (unsigned long long)regs->rcx, (unsigned long long)regs->r8);
+        snprintf(line, sizeof(line), "effect_probe: video bolt rcx 0x%llx r8 0x%llx (neon - 0x%llx: %s, script %s)",
+                 (unsigned long long)regs->rcx, (unsigned long long)regs->r8, (unsigned long long)kVideoRecordBack,
+                 regs->rcx == g_neon_rcx - kVideoRecordBack ? "held" : "DID NOT HOLD",
+                 regs->r8 == kVideoBoltScript ? "as expected" : "DIFFERENT");
         Log(line);
         DumpRecord("video record", regs->rcx);
-        if (g_neon_rcx != 0) {
-            SaveValues(regs->rcx, regs->r8);
-        }
     }
     return SSPC_CALL_ORIGINAL;
 }
 
 SSPC_PLUGIN_EXPORT int sspc_plugin_load(const SspcApi* api) {
     g_api = api;
-    HMODULE self = NULL;
-    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            (LPCSTR)&CreatePowerPre, &self) ||
-        GetModuleFileNameA(self, g_dir, sizeof(g_dir)) == 0) {
-        api->log(SSPC_LOG_ERROR, "effect_probe: cannot find the plugin's folder");
-        return 1;
-    }
-    char* slash = strrchr(g_dir, '\\');
-    if (slash != NULL) {
-        *slash = '\0';
-    }
-    ReadFiles();
+    ReadChoice();
     char error[256];
     if (api->verify(&kCreatePower, error, sizeof(error)) != SSPC_OK) {
         api->log(SSPC_LOG_ERROR, error);
@@ -141,9 +158,8 @@ SSPC_PLUGIN_EXPORT int sspc_plugin_load(const SspcApi* api) {
     if (api->hook_regs(&kCreatePower, &CreatePowerPre, NULL, NULL) != SSPC_OK) {
         return 1;
     }
-    char line[160];
-    snprintf(line, sizeof(line), "effect_probe: choice %d (0 none, 1 rcx, 2 r8, 3 both), saved values %s", g_choice,
-             g_have_saved ? "found" : "none yet");
+    char line[96];
+    snprintf(line, sizeof(line), "effect_probe: choice %d (0 none, 1 rcx, 2 r8, 3 both)", g_choice);
     Log(line);
     return 0;
 }

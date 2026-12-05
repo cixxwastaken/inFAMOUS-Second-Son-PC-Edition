@@ -375,13 +375,14 @@ target_link_options(shadps4 PRIVATE /ENTRY:mainCRTStartup)
 add_library(sspc_mods_core STATIC
     src/mods/hook_chain.cpp
     src/mods/mod_manifest.cpp
+    src/mods/mods_settings.cpp
     src/mods/plugin_loader.cpp
     src/mods/regs_stub.cpp
 )
 target_include_directories(sspc_mods_core PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/sdk/include)
 target_compile_definitions(sspc_mods_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(sspc_mods_core PRIVATE /utf-8 /W4)
-target_link_libraries(sspc_mods_core PUBLIC fmt::fmt SDL3::SDL3 PRIVATE Zydis::Zydis xbyak::xbyak)
+target_link_libraries(sspc_mods_core PUBLIC fmt::fmt SDL3::SDL3 PRIVATE Zydis::Zydis xbyak::xbyak toml11::toml11)
 target_link_libraries(sspc_runtime PUBLIC sspc_mods_core)
 target_sources(sspc_runtime PRIVATE src/mods/mods_bootstrap.cpp) # (the loader start-up; uses Loader::Bindings)
 
@@ -390,6 +391,7 @@ set(SSPC_MODS_TEST_SOURCES
     tests/mods/test_hook_chain.cpp
     tests/mods/test_main.cpp
     tests/mods/test_manifest.cpp
+    tests/mods/test_mods_settings.cpp
     tests/mods/test_plugin_loader.cpp
     tests/mods/test_regs_stub.cpp
     # the runtime's hook code the mod loader builds on (sspc_runtime has them too; the tests do not link it)

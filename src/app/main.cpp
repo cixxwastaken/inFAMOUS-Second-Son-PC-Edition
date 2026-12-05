@@ -122,6 +122,7 @@
 #include "runtime/system/system_service.h"
 #include "settings/experiments.h"
 #include "settings/settings_service.h"
+#include "mods/mods_settings.h"
 #include "settings/user_store.h"
 
 namespace {
@@ -354,6 +355,12 @@ int main(int argc, char* argv[]) {
     if (user_settings) {
         user_report = Settings::LoadUserFile(user_settings_file, user_overrides, &user_kept);
         Settings::ApplyOverrides(*config, user_overrides);
+        // [Mods] enabled / disabled: the launcher's Mods page (kept keys of the user file, src/mods/mods_settings.h)
+        std::vector<Mods::UserKey> mod_keys;
+        for (const auto& k : user_kept) {
+            mod_keys.push_back({k.table, k.key, k.text});
+        }
+        Mods::ApplyUserMods(mod_keys, config->mods_enabled, config->mods_disabled, user_report.warnings);
     }
     // the experiments the user changed, into the environment before any subsystem reads it (logged below)
     const std::vector<std::string> experiments_set =

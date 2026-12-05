@@ -189,6 +189,10 @@ bool ParseUserText(std::string_view text, Overrides& out, std::vector<std::strin
         }
         for (const auto& [key, kv] : tv.as_table()) {
             const Desc* d = FindByKey(table, key);
+            if (d == nullptr && table == "Mods" && (key == "enabled" || key == "disabled")) {
+                keep(table, key, kv); // the launcher's Mods page: applied by mods/mods_settings.h, not a setting
+                continue;
+            }
             if (d == nullptr) {
                 warnings.push_back(fmt::format("[{}] {}: not a setting of this version: {}", table, key,
                                                keep(table, key, kv) ? "not used, kept in the file" : "skipped"));

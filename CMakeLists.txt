@@ -441,6 +441,13 @@ foreach(_example hello_hooks laser_beam power_logger laser_beam_test set_probe e
                                "${CMAKE_BINARY_DIR}/sdk/mods/${_mod}/mod.json")
 endforeach()
 
+# Paper's logic (sdk/examples/paper_set/paper_logic.c) and its tests: build\bin\sspc_paper_tests.exe, exit code =
+# failed checks.
+add_executable(sspc_paper_tests tests/paper/test_paper_logic.c sdk/examples/paper_set/paper_logic.c)
+target_include_directories(sspc_paper_tests PRIVATE ${CMAKE_SOURCE_DIR}/sdk/examples/paper_set)
+target_compile_options(sspc_paper_tests PRIVATE /W4)
+set_target_properties(sspc_paper_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 # Upscaling and frame generation (docs/UPSCALING_FRAME_GENERATION.md). The vendors' SDKs are not part of the sources:
 # they are put into third_party/upscalers by hand (README.md, Building from source: NVIDIA DLSS SDK headers +
 # nvsdk_ngx_s.lib, AMD FidelityFX API headers, NVIDIA Streamline headers, and the runtime DLLs copied next to

@@ -30,6 +30,10 @@ mods, custom content, custom missions and custom powers, all as mods that leave 
       0.2); owner + 0x1ee50 current / + 0x1ee54 max, absorbs damage first. Likely kept as an automatic buffer before
       real damage, with the PassiveShield power and its upgrades scrapped
 - [ ] DrainObject, HealOther, TvSummonAngel, ConcretePull, TvMeleeGood / Evil: names only so far
+- [ ] **Steel, a cut power set.** The set list (name index 5118) is Laser 0, Smoke 1, **Steel 2**, TV 3, Concrete 4,
+      Unused 5; id 2 still has its per-set table entries and room in every per-set array, but no power slots, no code
+      that names it, and no assets (every "Steel" in the packages is a world surface material). Restoring it means
+      giving it powers, a look and drain sources, the same work as Paper; keep id 2 free for it
 
 ### Paper: a fifth power set
 Spec: [docs/superpowers/specs/2026-12-05-paper-power-set-design.md](docs/superpowers/specs/2026-12-05-paper-power-set-design.md).

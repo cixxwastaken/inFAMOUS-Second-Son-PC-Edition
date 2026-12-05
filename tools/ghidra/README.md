@@ -319,6 +319,10 @@ The `Power_Set_*` debug entries in `core_common.sprig.xpps` (offsets 0x794ce–0
 are only names next to data offsets; their code is not decoded, so `Power_Set_IONIC`'s id is unknown. "Ionic" is
 neon's Karma Bomb (LaserIonic) and the dive-bomb animations (`IonicFlyIn`, `IonicDiveBomb`), not a set in the enum.
 
+**Steel in the packages:** every match for "Steel" in `art\cache\*.xpps` is a world surface material
+(`g_Steel_H/M/L`, `s_Steel_…`, `Hs_Steel_H` in the level packages); nothing for a power (no effects, scripts or
+textures). What survives of the Steel set is its id, its name and its table entries.
+
 **For Paper:** two ids no shipped set uses, each already counted by the drain code (8 sets), the mask (32 bits) and the
 random pick (0–5): **2 (Steel, a cut set, with a value in every table found so far)** and **5 (Unused, named as a
 spare)**. Neither needs a table grown so far; Task 3 checks every other place the set indexes.

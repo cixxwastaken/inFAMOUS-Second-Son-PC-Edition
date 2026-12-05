@@ -411,3 +411,30 @@ moves it on each frame:
 `sdk/examples/skip_splash` asks for step 4 whenever step 3 is asked for. 0x5073b0 itself cannot be hooked: its
 fourteenth byte is inside `MOV R15, [rip + …]` (Ghidra prints RIP-relative operands as `[0x…]`, which
 ExportFunctions.java now marks with `!` too).
+
+## Paper: what the mod needs (part 2, Task 1)
+
+Export `paper1` (0x213c90 0x214530 0x20ab30 0x2064e0 `callers:0x20ab30` `field:0x1a20c`) and `paper1b` (0x46a4c0
+0x469a50; Ghidra shows rva + 0x100000, so `FUN_0056a4c0` is eboot+0x46a4c0).
+
+- **`kRecordSetOffset = 0x14`.** A power's handler record is 0x58 bytes at owner + 0x1a1f8 + slot × 0x58. eboot+0x213c90
+  (the SET_POWER_HANDLER worker; not hookable, RIP-relative at byte 9) writes its 12th argument, the group, to
+  owner + 0x1a20c + slot × 0x58 (= record + 0x14). eboot+0x214530(owner, slot) reads it back and returns the current
+  set when it is −1.
+- **The list.** 0x213c90 picks owner + 0x16e0 + group × 0x18 (the shared list owner + 0x17a0 when the group is −1) and
+  adds the slot with eboot+0x213db0(list, &slot). It links record + 0x50 → object and object + 0x38 → record.
+  eboot+0x2138a0 removes a slot, reading + 0x14 the same way. Neon's powers are group 0, smoke's group 1: the group is
+  the set. The handler is a separate native call after the setup (eboot+0x213b50), so Paper's slot needs both: the object
+  (0x213b50) and the record + list entry (what 0x213c90 does, done by hand: copy neon's record, + 0x14 = 5, relink,
+  add to list 5).
+- **`kGameFrame = 0x20ab30`** (owner in rdi; pin 1237 / `0x51c33a00da53670e` / prologue 20, all clean). Its only caller
+  is eboot+0x207420, the owner's per-frame update. Being the game thread is confirmed in game by Task 3's log (thread
+  id against the setup's).
+- **eboot+0xda0a70** (8 ints: 138, 141, 139, 140, 142, −1, −1, −1). eboot+0x2064e0(owner) runs on a set change: it
+  removes all 8 values from the int list at (owner + 0x28) + 0x60 (eboot+0x46a4c0) and adds the current set's value
+  (eboot+0x469a50) unless it is −1, then rebuilds the effect list at owner + 0xb18 from the entries at owner + 0x1a0a0
+  whose set is −1 or the current one. The values look like per-set tags (an id per set; Steel, id 2, has 139). Set 5 has −1,
+  so nothing is added: Paper runs without a tag unless Task 5 shows it needs neon's 138.
+- **Slots 114–118** are never set up: the Power Logger log of a full load lists slots 26 37 41 45 50 85 90 99 106 112
+  147 150 153 157 163 190 192 193 197 198 200 and none of 114–118. Their unlock flags (power state + 0xe8 + slot × 4)
+  are read at run time by Task 3's mod, which logs them once.

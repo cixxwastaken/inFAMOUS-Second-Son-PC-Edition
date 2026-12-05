@@ -1,0 +1,9 @@
+{
+    "name": "Hello Hooks",
+    "version": "1.0",
+    "author": "SecondSonPC",
+    "description": "Both hook styles on the camera integrator; logs how often each ran, once a second.",
+    "game": "iss",
+    "plugin": "plugin.dll",
+    "api": 1
+}

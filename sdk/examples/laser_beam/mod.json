@@ -1,0 +1,9 @@
+{
+    "name": "Laser Beam",
+    "version": "0.1",
+    "author": "SecondSonPC",
+    "description": "Placeholder for the cut laser-beam power; does nothing until the power system is mapped.",
+    "game": "iss",
+    "plugin": "plugin.dll",
+    "api": 1
+}

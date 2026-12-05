@@ -598,7 +598,7 @@ void RunPhase0Loader(const App::Config& cfg, Core::Linker& linker, const std::st
     if (linker.LoadModule(guest_eboot_path) == -1) {
         Fatal(fmt::format("failed to load {}", guest_eboot_path));
     }
-    SSPC_LOG(Mods, Info, "mods: not loaded with the shadPS4 loader (--loader phase0)");
+    SSPC_LOG(Mods, Info, "mods: not loaded with the shadPS4 loader (--loader shadps4; the default loader loads them)");
     SSPC_LOG(Loader, Info, "loaded {} (shadPS4 Core::Linker), starting guest", guest_eboot_path);
     // Core::Linker::Execute's main-thread lambda keeps a reference to `args`: it must outlive us.
     static const std::vector<std::string> args{guest_eboot_path};

@@ -411,6 +411,23 @@ foreach(_plugin ok_plugin fail_plugin fault_plugin)
                           RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/mods_test_plugins)
     add_dependencies(sspc_mods_tests sspc_mods_test_${_plugin})
 endforeach()
+# the SDK's examples (sdk/README.md): <build>/sdk/mods/<Mod>/plugin.dll + mod.json; not part of the game package
+foreach(_example hello_hooks laser_beam)
+    if(_example STREQUAL "hello_hooks")
+        set(_mod "Hello Hooks")
+    else()
+        set(_mod "Laser Beam")
+    endif()
+    add_library(sspc_example_${_example} SHARED sdk/examples/${_example}/${_example}.c)
+    target_include_directories(sspc_example_${_example} PRIVATE ${CMAKE_SOURCE_DIR}/sdk/include)
+    set_target_properties(sspc_example_${_example} PROPERTIES OUTPUT_NAME plugin
+                          RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/sdk/mods/${_mod}"
+                          ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/sdk/lib/${_example}")
+    add_custom_command(TARGET sspc_example_${_example} POST_BUILD
+                       COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                               "${CMAKE_SOURCE_DIR}/sdk/examples/${_example}/mod.json"
+                               "${CMAKE_BINARY_DIR}/sdk/mods/${_mod}/mod.json")
+endforeach()
 
 # Upscaling and frame generation (docs/UPSCALING_FRAME_GENERATION.md). The vendors' SDKs are not part of the sources:
 # they are put into third_party/upscalers by hand (README.md, Building from source: NVIDIA DLSS SDK headers +

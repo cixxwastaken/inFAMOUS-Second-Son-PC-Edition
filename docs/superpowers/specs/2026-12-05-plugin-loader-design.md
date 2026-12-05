@@ -37,7 +37,8 @@ replacement, an in-game / launcher mods list.
 
 - Finding the power or mission code in the eboot. That is a separate research step (Ghidra on the user's
   `eboot.bin`); its output is a list of `GuestFunction`s and data offsets the LaserBeam plugin fills in.
-- File / texture / shader mods, Lua or any scripting, a mods UI in the launcher or the game menu.
+- File / texture / shader mods, Lua or any scripting, a mods UI in the game menu. (A launcher Mods page was added
+  later at the user's request; see below.)
 - Hooks installed after the game has started.
 - Sandboxing plugins.
 
@@ -64,13 +65,14 @@ replacement, an in-game / launcher mods list.
   `src/native_engine/guest_code_clone.cpp`) and refuses a prologue that isn't whole instructions, contains a branch or
   a RIP-relative operand. "Nothing branches into it" stays the plugin author's check, pinned by the hash.
 - A function may already be probed by a built-in install (e.g. the camera integrator `0x14d6f0`,
-  `src/engine/mouse_camera.cpp:294`). Chaining below a probe needs its `original_slot`, which the built-ins do not pass
-  today (`mouse_camera.cpp:410`; `native_function_registry.cpp:193` refuses such a probe). The plan passes each
-  built-in's own original variable as its slot (what the probe calls does not change), and the plugin loader keeps its
-  own chain per function so several plugin hooks stack: the newest runs first, each one's "original" is the next.
-- `src/engine/guest_probe.cpp` records at most 32 probes (`kMaxProbes`) and silently stops recording after that, and
-  nothing removes a probe. The plan makes the record list grow and adds removal (entry bytes restored; used when a
-  plugin's load fails).
+  `src/engine/mouse_camera.cpp:294`). *As built:* a plugin hook chains **on top** of whatever already jumps at the
+  entry: its "original" is the code the entry jumped to before (the built-in's detour, or the trampoline), so the
+  built-ins are untouched and need no `original_slot`. Several plugin hooks on one function stack the same way: the
+  newest runs first. (The first draft chained *below* the built-ins through an `original_slot`; dropped because it
+  changed every built-in install.)
+- `src/engine/guest_probe.cpp` records at most 32 probes (`kMaxProbes`). *As built:* the record list grows. Removal
+  was replaced by a **transactional commit**: a plugin's hooks and patches are staged during `sspc_plugin_load` and
+  written only if it returns 0, so a refused plugin leaves no bytes to restore.
 - The hook window exists only with SecondSonPC's own loader (the default, `RunSspcLoader`); with the older bootstrap
   paths (`--stock-bootstrap`) mods are not loaded, and the log says so.
 - The game's tests are not in this tree (`CMakeLists.txt:370`); verification is a build plus a run with an example
@@ -132,6 +134,11 @@ dir = "mods"            # relative to the game folder
 disabled = []           # folder names of mods not to load
 ```
 
+*As built (added after the launcher work):* `enabled` and `disabled` may also be set in `[Mods]` of the user file
+`%LOCALAPPDATA%\SecondSonPC\settings.toml`, which overrides `SecondSonPC.toml` (`src/mods/mods_settings.cpp`; the
+user store keeps the two keys without its unknown-key warning). They are not registry settings, so they show no menu
+row. `dir` stays in `SecondSonPC.toml` only. The Qt launcher's Mods page writes them there.
+
 ### API (C, versioned, append-only)
 
 `sdk/include/sspc_plugin.h`, plain C so any language can bind it. A plugin exports one function:
@@ -179,9 +186,27 @@ way out) or returns with `rax` / `xmm0` from `SspcRegs`. Implemented in assembly
    inFAMOUS 2 port does); skip `disabled`.
 3. `LoadLibraryExW` the DLL with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`; find
    `sspc_plugin_load`; call it inside a SEH guard.
-4. If it returns non-zero or faults: undo that plugin's hooks and patches (entry bytes restored from the probe
-   record), `FreeLibrary`, log. Other plugins go on.
+4. If it returns non-zero or faults: its staged hooks and patches are dropped unwritten, `FreeLibrary`, log. Other
+   plugins go on.
 5. Close the hook window; log a summary: mods found, loaded, refused (with reasons), hooks installed.
+
+*As built:* the scan runs before the linker (`Mods::PrepareForGame`); when any mod has a plugin, the two flip imports
+(`sceGnmSubmitAndFlipCommandBuffers` and its `ForWorkload` variant) are redirected through a register stub that runs the
+`on_frame` callbacks, which serves both GPU backends. Plugins load in `Mods::LoadPluginsForGame` after
+`NativeEngine::InstallFromEnvironment`.
+
+### Launcher Mods page (added after the first draft)
+
+The Qt launcher (`pc-launcher/`) has a **Mods** page for games whose profile has `GameCaps::Mods`: the mods found
+with the runtime's own `mod.json` checks, a switch per mod and a master switch (written to the user file, above), the
+state of each mod in the game's last run (loaded / refused / data only, read from the log), and the mods folder.
+Switches are locked while the game runs. Strings are in English and Russian.
+
+### Memory retry (found during verification)
+
+Not part of the mod loader, found while running it: Nvidia's driver (CUDA / DLSS init) can take 2 MB at the start of
+the guest range between the free-range scan and the reservation, and the game then stopped with "cannot take the
+guest address space". `InstallNativeMemory` now chooses the range again, up to 8 times, 10 ms apart.
 
 ### Example plugins (built by CMake into the SDK, **not** shipped in `game\mods\`: players get no mods by default)
 
@@ -198,16 +223,16 @@ way out) or returns with `rax` / `xmm0` from `SspcRegs`. Implemented in assembly
 - Where `on_frame` fires: one point both GPU backends share (the game's SubmitFlip path in
   `src/runtime/gpu/gnm/gnm_driver.cpp` serves the native backend; the bridge backend needs an equivalent).
 - Where `key_down` reads from (SDL keyboard state is safe from any thread).
-- How chaining below an existing built-in probe is done with `original_slot`.
 - Packaging the SDK in the release zip.
 
 ## Calls made by Claude (check these)
 
-- `game` id `"iss"`; config lives in a `[Mods]` table of `SecondSonPC.toml` only; mods load in folder-name order.
+- `game` id `"iss"`; config lives in a `[Mods]` table of `SecondSonPC.toml`, with `enabled` / `disabled` overridable
+  from the user `settings.toml`; mods load in folder-name order.
 - Examples are SDK-only, not shipped enabled to players.
 - `verify` is load-time and read-only; `post` hooks need `stack_arg_bytes`, in the header from version 1.
-- Built-in probes get an original slot so plugins can chain below them (no behaviour change for the built-ins); the
-  probe record list grows and probes can be removed.
-- No launcher / in-game mods list in this layer; `disabled` in the TOML is the only switch.
+- Plugin hooks chain on top of the built-ins (built-ins unchanged); the probe record list grows; a plugin's hooks are
+  committed only if its load succeeds.
+- The launcher got a Mods page (the user asked for it during the work); no in-game mods list.
 - Hooks only before the game starts.
 - The camera integrator is the example's hook target because it is the one already pinned and documented in the repo.

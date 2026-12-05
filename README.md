@@ -482,6 +482,7 @@ These are new and not yet played through from start to end: if a Paper Trail or 
 - **Home**: Play, the launch profile, the last start and the shader cache. *Standard* is `play.cmd`'s preset, *Experimental* is `play_experimental.cmd`'s. Before every start the saves are copied to `userdata\savedata_backups\<date_time>`, as `play.cmd` does.
 - **Settings**: Display, Rendering, Effects, Game and Experiments, the same settings as the in-game window, written to the same `%LOCALAPPDATA%\SecondSonPC\settings.toml` (unknown keys and comments are kept), so a change in one shows in the other. Settings the PC cannot use say why.
 - **Saves**: the game's saves with their own titles, and the backups; any backup can be restored.
+- **Mods**: the mods in the game's `mods\` folder, a switch for each and one for all, and what each did in the last run (from the game's log). The switches are written to `[Mods]` of the same `settings.toml`.
 - **Diagnostics**: the game's serial and version, the folders, the runtime, the GPU, the shader cache; the report can be copied for a bug report.
 - The background is the game's own art (`sce_sys\pic0.png` of your copy), read from the game's folder, not shipped.
 - `play.cmd` and any command line with arguments start the game at once; `SecondSonPC.exe --launcher` opens the older built-in launcher, which also opens when `Launcher\` is missing.
@@ -499,6 +500,14 @@ These are new and not yet played through from start to end: if a Paper Trail or 
 </p>
 
 The launcher's source is in `pc-launcher\` (Qt 6, [pc-launcher/README.md](pc-launcher/README.md)).
+
+## Mods (code plugins)
+
+Each mod is a folder in `mods\` next to `SecondSonPC.exe`, with a `mod.json` and, for a code mod, a `plugin.dll` that runs inside the game: install only mods you trust. Mods load in folder-name order, after the port's own engine hooks and before the game starts. Every hook is pinned to the bytes of the function it changes, so a mod built for other code is refused with a line in the log and the game still starts. Without a `mods\` folder nothing extra runs.
+
+`[Mods]` in `SecondSonPC.toml` turns the loader off (`enabled = false`) or skips mods by folder name (`disabled = [...]`). The launcher's Mods page writes the same two keys to `%LOCALAPPDATA%\SecondSonPC\settings.toml`, which wins. Mods load only with SecondSonPC's own loader (the default, not `--loader shadps4`).
+
+Writing a mod: the C API, the two hook styles (typed System V hooks and register hooks), pinning, and two examples are in **[sdk/README.md](sdk/README.md)**.
 
 ## PC settings
 

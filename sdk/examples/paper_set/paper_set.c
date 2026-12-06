@@ -174,10 +174,13 @@ static int UnlockedPre(SspcRegs* regs, void* user) {
     return SSPC_CALL_ORIGINAL;
 }
 
+static void KeepEnergyMax(uint64_t owner);
+
 static int GameFramePre(SspcRegs* regs, void* user) {
     (void)user;
     static int logged;
     char line[200];
+    KeepEnergyMax(regs->rdi);
     for (int i = 0; i < kPaperSlots; ++i) {
         if (g_pending[i].pending && g_pending[i].owner == regs->rdi) {
             SetUpPaperSlot(kFirstPaperSlot + i);
@@ -204,6 +207,7 @@ static int GameFramePre(SspcRegs* regs, void* user) {
     snprintf(line, sizeof(line), "paper: set %d -> %d", from, to);
     Log(line);
     ((SwitchSetFn)(uintptr_t)(g_api->game_base() + kSwitchSet.rva))(regs->rdi, to);
+    KeepEnergyMax(regs->rdi);
     return SSPC_CALL_ORIGINAL;
 }
 
@@ -218,11 +222,39 @@ static int CheckMaskPre(SspcRegs* regs, void* user) {
     return SSPC_CALL_ORIGINAL;
 }
 
+/* Energy (owner + 0x1a1e8) is one value for every set, clamped to its maximum (owner + 0x1a1f0) on every change. The
+ * game sets the maximum per set when the set changes, and gives set 5 a maximum of 0 (the first shot then emptied the
+ * energy, for neon too). While on Paper, the maximum is held at the one the game last gave a shipped set (neon's when
+ * it has been seen), right after the switch and on every frame before the game's own update. */
+enum { kEnergyMax = 0x1a1f0 };
+static float g_shipped_max, g_neon_max; /* game thread only */
+
+static void KeepEnergyMax(uint64_t owner) {
+    float* max = (float*)(uintptr_t)(owner + kEnergyMax);
+    const int set = CurrentSet();
+    if (set != PAPER_SET) {
+        if (*max > 0.0f) {
+            g_shipped_max = *max;
+            if (set == 0) {
+                g_neon_max = *max;
+            }
+        }
+        return;
+    }
+    const float want = g_neon_max > 0.0f ? g_neon_max : g_shipped_max;
+    if (want > 0.0f && *max != want) {
+        char line[128];
+        snprintf(line, sizeof(line), "paper: energy maximum %.2f -> %.2f on Paper", *max, want);
+        Log(line);
+        *max = want;
+    }
+}
+
 SSPC_PLUGIN_EXPORT int sspc_plugin_load(const SspcApi* api) {
     g_api = api;
     char error[256];
     const SspcFunction* pins[] = {&kGameFrame, &kSwitchSet, &kCheckMask, &kCreatePower, &kAddToList, &kUnlocked};
-    for (int i = 0; i < 6; ++i) {
+    for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]); ++i) {
         if (api->verify(pins[i], error, sizeof(error)) != SSPC_OK) {
             api->log(SSPC_LOG_ERROR, error);
             return 1;

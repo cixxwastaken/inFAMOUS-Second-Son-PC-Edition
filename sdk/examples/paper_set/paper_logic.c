@@ -28,6 +28,10 @@ int PaperNeonSlotOf(int paper_slot) {
     return -1;
 }
 
+int PaperUsesNeonSlotId(int paper_slot) {
+    return paper_slot == 116 || paper_slot == 118;
+}
+
 void PaperKeyEdges(PaperKeys* k, int f3_down, int f4_down, int* f3_pressed, int* f4_pressed) {
     *f3_pressed = f3_down && !k->f3_was;
     *f4_pressed = f4_down && !k->f4_was;

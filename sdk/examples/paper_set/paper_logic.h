@@ -10,6 +10,9 @@
 int PaperSlotFor(int neon_slot, int role);
 /* the inverse: 114..118 -> neon's slot, else -1 */
 int PaperNeonSlotOf(int paper_slot);
+/* 1 for the Paper slots whose power object must carry neon's slot id: the grenade (116) and the Karma Bomb (118),
+ * which the game's scripts spawn only for neon's slot ids (99, 112); else 0 */
+int PaperUsesNeonSlotId(int paper_slot);
 
 typedef struct PaperKeys {
     int f3_was, f4_was;

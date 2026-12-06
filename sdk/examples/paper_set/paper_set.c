@@ -44,6 +44,7 @@ enum {
     kRecordSize = 0x58,
     kRecordSet = 0x14,    /* record: its set (the list it is in) */
     kRecordObject = 0x50, /* record: its power object */
+    kObjectSlot = 0x18,   /* object: its slot id (the active power's, eboot+0x20fca0) */
     kObjectRecord = 0x38, /* object: its handler record */
     kLists = 0x16e0,      /* owner: a slot list per set, 0x18 bytes each */
     kListSize = 0x18,
@@ -159,7 +160,13 @@ static void SetUpPaperSlot(int paper_slot) {
     *(uint64_t*)(uintptr_t)(object + kObjectRecord) = (uint64_t)(uintptr_t)record;
     const int slot = paper_slot;
     ((AddToListFn)(uintptr_t)(base + kAddToList.rva))(owner + kLists + (uint64_t)PAPER_SET * kListSize, &slot);
-    snprintf(line, sizeof(line), "paper: slot %d set up from neon's %d (role %d)", paper_slot, p->neon_slot, p->role);
+    /* the grenade's and the Karma Bomb's scripts spawn them only when the active power says neon's slot id: the object
+     * (still in Paper's slot and list) says it; what the game then reads by that id is neon's twin (same record) */
+    if (PaperUsesNeonSlotId(paper_slot)) {
+        *(int*)(uintptr_t)(object + kObjectSlot) = p->neon_slot;
+    }
+    snprintf(line, sizeof(line), "paper: slot %d set up from neon's %d (role %d)%s", paper_slot, p->neon_slot, p->role,
+             PaperUsesNeonSlotId(paper_slot) ? ", says neon's slot id" : "");
     Log(line);
 }
 

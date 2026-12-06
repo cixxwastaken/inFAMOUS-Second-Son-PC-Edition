@@ -45,6 +45,11 @@ int main(void) {
     PaperState fresh = {1, -1};
     CHECK(PaperOnF4(&fresh, 5) == 1);
 
+    /* grenade and Karma Bomb: the game's scripts spawn them only for neon's slot ids (99, 112) */
+    CHECK(PaperUsesNeonSlotId(116) == 1 && PaperUsesNeonSlotId(118) == 1);
+    CHECK(PaperUsesNeonSlotId(114) == 0 && PaperUsesNeonSlotId(115) == 0 && PaperUsesNeonSlotId(117) == 0);
+    CHECK(PaperUsesNeonSlotId(99) == 0);
+
     printf("paper logic: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed;
 }

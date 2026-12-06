@@ -7,12 +7,16 @@
  *   F3  unlocks Paper (puts its bit into the mask of sets the game may switch to)
  *   F4  switches to Paper, and from Paper back to the set before it (smoke when there is none)
  *
+ * Its five powers are neon's dash, bolt, grenade, missile and Karma Bomb, set up again in slots 114-118 (the unused
+ * LaserPowerUnused1-5) on set 5's own list; neon's slots are not touched.
+ *
  * Nothing is saved by the mod: the unlock lasts until the game is closed, and a save made on Paper loads with the mod
  * off (the game moves Delsin to a set it has, eboot+0x3de4b0).
  *
  * Threads: keys are read on the render thread (on_frame); the switch runs on the game thread, from the power owner's
  * per-frame update (eboot+0x20ab30). */
 #include <stdio.h>
+#include <string.h>
 
 #include <sspc_plugin.h>
 
@@ -21,13 +25,45 @@
 static const SspcFunction kGameFrame = {0x20ab30, 1237, 20, 0x51c33a00da53670eull, 0, 0}; /* owner in rdi */
 static const SspcFunction kSwitchSet = {0x2143d0, 349, 18, 0x576009e19434ecc4ull, 0, 0};  /* owner rdi, set esi */
 static const SspcFunction kCheckMask = {0x3de4b0, 369, 15, 0xbf52efa3834f458full, 0, 0};  /* mask in edi */
+/* power setup (SET_POWER_TRAIT): xmm0, owner rdi, slot esi, role edx, rcx (the power's data record), r8 (its script
+ * function), r9, four qwords on the stack */
+static const SspcFunction kCreatePower = {0x213b50, 310, 17, 0xb63efcbbb4a8c8b1ull, 32, 0};
+/* the unique insert of a slot into one of the owner's slot lists (list, const int* slot) */
+static const SspcFunction kAddToList = {0x213db0, 412, 17, 0xe467c94a30ec6bc5ull, 0, 0};
+/* is the slot unlocked (power state rdi, slot esi) */
+static const SspcFunction kUnlocked = {0x1e2e70, 55, 18, 0x63ad23515e872e27ull, 0, 0};
 static const uint64_t kPowerState = 0xefacf8; /* unlock flags at +0xe8 + slot * 4 */
 static const uint64_t kCurrentSet = 0xe4;     /* int, in the power state */
 static const uint64_t kUnlockFlags = 0xe8;
 static const uint64_t kSetMask = 0x7d3bd04; /* uint, bit 1 << set */
 enum { kKeyF3 = 60, kKeyF4 = 61 };
 
+enum {
+    kObjects = 0xff0,     /* owner: power objects, 8 bytes per slot */
+    kRecords = 0x1a1f8,   /* owner: handler records, 0x58 bytes per slot */
+    kRecordSize = 0x58,
+    kRecordSet = 0x14,    /* record: its set (the list it is in) */
+    kRecordObject = 0x50, /* record: its power object */
+    kObjectRecord = 0x38, /* object: its handler record */
+    kLists = 0x16e0,      /* owner: a slot list per set, 0x18 bytes each */
+    kListSize = 0x18,
+    kFirstPaperSlot = 114,
+    kPaperSlots = 5,
+};
+
 typedef void(SSPC_TYPED_HOOK* SwitchSetFn)(uint64_t owner, int set);
+typedef void(SSPC_TYPED_HOOK* CreatePowerFn)(float, uint64_t owner, int slot, int role, uint64_t rcx, uint64_t r8,
+                                             uint64_t r9, uint64_t s0, uint64_t s1, uint64_t s2, uint64_t s3);
+typedef void(SSPC_TYPED_HOOK* AddToListFn)(uint64_t list, const int* slot);
+
+/* a neon power's setup, kept to set its Paper slot up the same way on the next game frame */
+typedef struct PendingPower {
+    volatile int pending;
+    int neon_slot, role;
+    float x;
+    uint64_t owner, rcx, r8, r9, stack[4];
+} PendingPower;
+static PendingPower g_pending[kPaperSlots]; /* index: Paper slot - 114 */
 
 static const SspcApi* g_api;
 static PaperState g_state = {0, -1};
@@ -69,10 +105,84 @@ static void PaperFrame(void* user) {
     }
 }
 
+/* neon's setup of one of the five powers: keep it (the Paper slot is set up on the next game frame, once neon's
+ * handler is in place); Paper's own setups (slots 114-118) pass through */
+static int CreatePowerPre(SspcRegs* regs, void* user) {
+    (void)user;
+    const int neon_slot = (int)(uint32_t)regs->rsi, role = (int)(uint32_t)regs->rdx;
+    const int paper_slot = PaperSlotFor(neon_slot, role);
+    if (paper_slot < 0) {
+        return SSPC_CALL_ORIGINAL;
+    }
+    PendingPower* p = &g_pending[paper_slot - kFirstPaperSlot];
+    p->pending = 0;
+    p->neon_slot = neon_slot;
+    p->role = role;
+    memcpy(&p->x, &regs->xmm[0][0], sizeof(float));
+    p->owner = regs->rdi;
+    p->rcx = regs->rcx;
+    p->r8 = regs->r8;
+    p->r9 = regs->r9;
+    memcpy(p->stack, (const void*)(uintptr_t)(regs->rsp + 8), sizeof(p->stack));
+    __atomic_thread_fence(__ATOMIC_RELEASE); /* the arguments before the flag (another thread may read them) */
+    p->pending = 1;
+    return SSPC_CALL_ORIGINAL;
+}
+
+/* Sets a Paper slot up as a copy of its neon power, in Paper's set: the object (eboot+0x213b50 with neon's
+ * arguments), then what SET_POWER_HANDLER (eboot+0x213c90) does, by hand: neon's record copied, its set 5, linked
+ * with the new object, and the slot added to set 5's list. Waits while neon's own handler is not in place yet. */
+static void SetUpPaperSlot(int paper_slot) {
+    PendingPower* p = &g_pending[paper_slot - kFirstPaperSlot];
+    const uint64_t owner = p->owner;
+    uint8_t* neon_record = (uint8_t*)(uintptr_t)(owner + kRecords + (uint64_t)p->neon_slot * kRecordSize);
+    const uint64_t neon_object = *(const uint64_t*)(uintptr_t)(owner + kObjects + (uint64_t)p->neon_slot * 8);
+    if (neon_object == 0 || *(const uint64_t*)(neon_record + kRecordObject) != neon_object) {
+        return; /* neon's handler is not set yet */
+    }
+    p->pending = 0;
+    const uint64_t base = g_api->game_base();
+    ((CreatePowerFn)(uintptr_t)(base + kCreatePower.rva))(p->x, owner, paper_slot, p->role, p->rcx, p->r8, p->r9,
+                                                          p->stack[0], p->stack[1], p->stack[2], p->stack[3]);
+    const uint64_t object = *(const uint64_t*)(uintptr_t)(owner + kObjects + (uint64_t)paper_slot * 8);
+    char line[200];
+    if (object == 0) {
+        snprintf(line, sizeof(line), "paper: slot %d was not created from neon's %d (role %d)", paper_slot,
+                 p->neon_slot, p->role);
+        g_api->log(SSPC_LOG_WARNING, line);
+        return;
+    }
+    uint8_t* record = (uint8_t*)(uintptr_t)(owner + kRecords + (uint64_t)paper_slot * kRecordSize);
+    memcpy(record, neon_record, kRecordSize);
+    *(int*)(record + kRecordSet) = PAPER_SET;
+    *(uint64_t*)(record + kRecordObject) = object;
+    *(uint64_t*)(uintptr_t)(object + kObjectRecord) = (uint64_t)(uintptr_t)record;
+    const int slot = paper_slot;
+    ((AddToListFn)(uintptr_t)(base + kAddToList.rva))(owner + kLists + (uint64_t)PAPER_SET * kListSize, &slot);
+    snprintf(line, sizeof(line), "paper: slot %d set up from neon's %d (role %d)", paper_slot, p->neon_slot, p->role);
+    Log(line);
+}
+
+/* Paper's slots have never been unlocked: asked about one, answer for its neon slot (nothing is written, so nothing
+ * reaches a save) */
+static int UnlockedPre(SspcRegs* regs, void* user) {
+    (void)user;
+    const int neon_slot = PaperNeonSlotOf((int)(uint32_t)regs->rsi);
+    if (neon_slot >= 0 && regs->rdi == g_api->game_base() + kPowerState) {
+        regs->rsi = (regs->rsi & ~0xffffffffull) | (uint32_t)neon_slot;
+    }
+    return SSPC_CALL_ORIGINAL;
+}
+
 static int GameFramePre(SspcRegs* regs, void* user) {
     (void)user;
     static int logged;
     char line[200];
+    for (int i = 0; i < kPaperSlots; ++i) {
+        if (g_pending[i].pending && g_pending[i].owner == regs->rdi) {
+            SetUpPaperSlot(kFirstPaperSlot + i);
+        }
+    }
     if (!logged) {
         logged = 1;
         const volatile int* flags = (const volatile int*)(g_api->game_base() + kPowerState + kUnlockFlags);
@@ -111,15 +221,17 @@ static int CheckMaskPre(SspcRegs* regs, void* user) {
 SSPC_PLUGIN_EXPORT int sspc_plugin_load(const SspcApi* api) {
     g_api = api;
     char error[256];
-    const SspcFunction* pins[] = {&kGameFrame, &kSwitchSet, &kCheckMask};
-    for (int i = 0; i < 3; ++i) {
+    const SspcFunction* pins[] = {&kGameFrame, &kSwitchSet, &kCheckMask, &kCreatePower, &kAddToList, &kUnlocked};
+    for (int i = 0; i < 6; ++i) {
         if (api->verify(pins[i], error, sizeof(error)) != SSPC_OK) {
             api->log(SSPC_LOG_ERROR, error);
             return 1;
         }
     }
     if (api->hook_regs(&kGameFrame, &GameFramePre, NULL, NULL) != SSPC_OK ||
-        api->hook_regs(&kCheckMask, &CheckMaskPre, NULL, NULL) != SSPC_OK || api->on_frame(&PaperFrame, NULL) != SSPC_OK) {
+        api->hook_regs(&kCheckMask, &CheckMaskPre, NULL, NULL) != SSPC_OK ||
+        api->hook_regs(&kCreatePower, &CreatePowerPre, NULL, NULL) != SSPC_OK ||
+        api->hook_regs(&kUnlocked, &UnlockedPre, NULL, NULL) != SSPC_OK || api->on_frame(&PaperFrame, NULL) != SSPC_OK) {
         return 1;
     }
     Log("paper: set 5; F3 unlocks Paper, F4 switches to it and back");

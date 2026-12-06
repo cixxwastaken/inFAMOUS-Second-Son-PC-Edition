@@ -438,3 +438,23 @@ Export `paper1` (0x213c90 0x214530 0x20ab30 0x2064e0 `callers:0x20ab30` `field:0
 - **Slots 114–118** are never set up: the Power Logger log of a full load lists slots 26 37 41 45 50 85 90 99 106 112
   147 150 153 157 163 190 192 193 197 198 200 and none of 114–118. Their unlock flags (power state + 0xe8 + slot × 4)
   are read at run time by Task 3's mod, which logs them once.
+
+### Set 5 through the code that names sets (part 2, Task 5)
+
+Each function of "Code that names sets one by one" (above), on set 5, with what the game showed (Paper 0.2 / 0.3):
+
+| rva | Set 5's path | Matters? |
+|---|---|---|
+| 0x22d9c0 (drain) | no unlock slot checked; a drain never switches *to* 5 (its source sets are 0–4) | no |
+| 0x2013d0 (buttons) | not in the table: buttons never pick 5 (F4 does) | no |
+| 0x2143d0 (switch) | concrete's extra step skipped; **gives set 5 an energy maximum of 0** (owner + 0x1a1f0: 117 on smoke → 0 on 5 → 117 back) | **yes: fixed in Paper 0.3** (the maximum is held at the last shipped set's, neon's when seen) |
+| 0x2e5e0 | `== 0 / 3 / 1` branches: set 5 takes neither | no crash; neon-only extras there are not given to Paper |
+| 0x20deb0 | `!= 1 && != 4`, then `== 0` / `== 3` extras | as above |
+| 0x266310 | `== 1 / 0 / 3 / 4` per-set values, else the default label | as above |
+| 0x2590b0, 0x208520, 0x20d790, 0x210360, 0x4e9d60, 0x4f4210, 0x4f8ef0 | `== 3` / `== 4` (video, concrete) only | no |
+| 0x264430, 0x265600, 0x556090, 0x485d10 (HUD) | pass the set on; the HUD's per-set lookup (0x2a82c0) returns its default for 5 | cosmetic: **the power meter is white** on Paper |
+
+The per-set items list (owner + 0x1a0a0, applied by 0x2064e0) holds upgrade and effect entries, not the energy: making
+0x2064e0 see set 0 on Paper did not change the maximum (run of Paper 0.3-dev), so Paper 0.3 does not do it.
+In the game (Paper 0.3): every power fires as neon's, one bolt spends about one shot of energy, the energy survives a
+switch back, no crash.

@@ -29,6 +29,7 @@
 #include "runtime/gpu/vulkan/vk_api.h"
 #include "runtime/gpu/vulkan/vk_pipelines.h"
 #include "runtime/gpu/vulkan/vk_buffer_cache.h"
+#include "runtime/gpu/vulkan/vk_draw_resolve.h"
 #include "runtime/gpu/u64_hash.h"
 #include "runtime/gpu/vulkan/vk_resources.h"
 
@@ -570,12 +571,7 @@ private:
         VkCompareOp depth_op = VK_COMPARE_OP_NEVER;
         float bounds[2] = {}, bias[3] = {}, blend[4] = {}, line_width = 0.0f;
         bool bias_set = false;
-        struct Face {
-            VkStencilOp fail = VK_STENCIL_OP_KEEP, pass = VK_STENCIL_OP_KEEP, depth_fail = VK_STENCIL_OP_KEEP;
-            VkCompareOp compare = VK_COMPARE_OP_NEVER;
-            u32 reference = 0, write_mask = 0, compare_mask = 0;
-            bool operator==(const Face&) const = default;
-        };
+        using Face = StencilFaceState; // (vk_draw_resolve.h)
         Face front, back;
         VkCullModeFlags cull = 0;
         VkFrontFace front_face = VK_FRONT_FACE_COUNTER_CLOCKWISE;
@@ -863,6 +859,10 @@ private:
     bool PushDescriptors(const PipelineObjects& p, VkPipelineBindPoint bind, std::vector<VkWriteDescriptorSet>& writes);
     void SetDynamicState(const Cp::RegisterFile& regs, const GS::GraphicsPipelineState& st, bool indexed);
     void SetDynamicStateWhole(const Cp::RegisterFile& regs, const GS::GraphicsPipelineState& st, bool indexed);
+    /// The executor state the dynamic state depends on (vk_draw_resolve.h), as it is now.
+    DynamicStateInputs DynamicInputs() const;
+    /// The dynamic state commands for `v`: those whose values differ from what the command buffer has (dyn_).
+    void EmitDynamicState(const DynamicStateValues& v);
     /// CITY-OPT Phase 6: a run member's own DB_STENCILREFMASK / _BF over the run's state - the faces' reference, compare
     /// and write masks as SetDynamicStateWhole derives them (the other stencil registers are the run's)
     void SetRunStencilRef(const Cp::RegisterFile& regs, u32 front_ref, u32 back_ref);

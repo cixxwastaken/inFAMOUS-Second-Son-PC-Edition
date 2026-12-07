@@ -116,6 +116,7 @@ add_library(sspc_runtime STATIC
     src/runtime/gpu/vulkan/vk_memory_ledger.cpp
     src/runtime/gpu/vulkan/vk_emit.cpp
     src/runtime/gpu/vulkan/vk_diagnostics.cpp
+    src/runtime/gpu/vulkan/vk_draw_resolve.cpp
     src/runtime/gpu/vulkan/vk_executor.cpp
     src/runtime/gpu/vulkan/vk_instancing.cpp
     src/runtime/gpu/vulkan/vk_formats.cpp
@@ -452,6 +453,21 @@ add_executable(sspc_paper_tests tests/paper/test_paper_logic.c sdk/examples/pape
 target_include_directories(sspc_paper_tests PRIVATE ${CMAKE_SOURCE_DIR}/sdk/examples/paper_set)
 target_compile_options(sspc_paper_tests PRIVATE /W4)
 set_target_properties(sspc_paper_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+# The recording thread's pure parts (docs/superpowers/plans/2026-12-07-parallel-draw-resolve.md): the draw resolve and
+# its helpers, compiled on their own (not sspc_runtime). build\bin\sspc_record_tests.exe, exit code = failed checks.
+add_executable(sspc_record_tests
+    tests/record/test_draw_resolve.cpp
+    src/runtime/gpu/vulkan/vk_draw_resolve.cpp
+    src/runtime/gpu/vulkan/vk_formats.cpp
+    src/runtime/gpu/cp_registers.cpp
+    src/runtime/gpu/image_layout.cpp
+)
+target_include_directories(sspc_record_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(sspc_record_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(sspc_record_tests PRIVATE /utf-8 /W4)
+target_link_libraries(sspc_record_tests PRIVATE Vulkan::Headers fmt::fmt)
+set_target_properties(sspc_record_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Upscaling and frame generation (docs/UPSCALING_FRAME_GENERATION.md). The vendors' SDKs are not part of the sources:
 # they are put into third_party/upscalers by hand (README.md, Building from source: NVIDIA DLSS SDK headers +

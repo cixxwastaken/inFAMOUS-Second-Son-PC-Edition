@@ -36,6 +36,7 @@
 #include "runtime/gpu/vulkan/vk_capture.h"
 #include "runtime/gpu/vulkan/vk_device_context.h"
 #include "runtime/gpu/vulkan/vk_diagnostics.h"
+#include "runtime/gpu/vulkan/vk_draw_resolve.h"
 #include "runtime/gpu/vulkan/vk_emit.h"
 #include "runtime/gpu/vulkan/vk_formats.h"
 #include "runtime/gpu/vulkan/vk_image_cache.h"
@@ -51,41 +52,8 @@ namespace SecondSon::Gpu::Vk {
 
 namespace {
 
-// context registers (indices verified against the bridge's regs.cpp layout assertions)
-constexpr u32 kDbRenderControl = 0xA000;
-constexpr u32 kDbHtileBase = 0xA005;
-constexpr u32 kDbDepthBoundsMin = 0xA008, kDbDepthBoundsMax = 0xA009;
-constexpr u32 kDbStencilClear = 0xA00A, kDbDepthClear = 0xA00B;
-constexpr u32 kScreenScissorTl = 0xA00C, kScreenScissorBr = 0xA00D;
-constexpr u32 kDbZInfo = 0xA010, kDbStencilInfo = 0xA011;
-constexpr u32 kTaBcBase = 0xA020;
-constexpr u32 kWindowOffset = 0xA080, kWindowScissorTl = 0xA081, kWindowScissorBr = 0xA082;
-constexpr u32 kCbTargetMask = 0xA08E;
-constexpr u32 kGenericScissorTl = 0xA090, kGenericScissorBr = 0xA091;
-constexpr u32 kViewportScissor0 = 0xA094; ///< TL, BR per viewport (stride 2)
-constexpr u32 kCbBlendRed = 0xA105;
-constexpr u32 kDbStencilControl = 0xA10B, kDbStencilRefMask = 0xA10C, kDbStencilRefMaskBf = 0xA10D;
-constexpr u32 kViewport0 = 0xA10F; ///< XSCALE, XOFFSET, YSCALE, YOFFSET, ZSCALE, ZOFFSET per viewport (stride 6)
-constexpr u32 kClipUserData = 0xA16F;
-constexpr u32 kDbDepthControl = 0xA200;
-constexpr u32 kCbColorControl = 0xA202;
-constexpr u32 kPaClClipCntl = 0xA204;
-constexpr u32 kPaSuScModeCntl = 0xA205;
-constexpr u32 kPaClVteCntl = 0xA206;
-constexpr u32 kPaScModeCntl0 = 0xA292;
-constexpr u32 kVgtMultiPrimIbResetEn = 0xA2A5;
-constexpr u32 kVgtInstanceStepRate0 = 0xA2A8, kVgtInstanceStepRate1 = 0xA2A9;
-constexpr u32 kPolyOffsetClamp = 0xA2DF; ///< + FRONT_SCALE, FRONT_OFFSET, BACK_SCALE, BACK_OFFSET
-
-float F(const Cp::RegisterFile& r, u32 reg) {
-    return std::bit_cast<float>(r.Get(reg));
-}
-s32 Lo16(u32 v) {
-    return static_cast<s16>(static_cast<u16>(v & 0xFFFF));
-}
-s32 Hi16(u32 v) {
-    return static_cast<s16>(static_cast<u16>(v >> 16));
-}
+// context registers and their helpers: vk_draw_resolve.h (DrawRegs)
+using namespace DrawRegs;
 
 /// P4.10: a callback of the processor other than a draw or dispatch, timed into ExecutorStats::t_cb.
 class CallbackTimer {
@@ -4301,96 +4269,29 @@ void Executor::SetRunStencilRef(const Cp::RegisterFile& r, u32 front_ref, u32 ba
 }
 
 void Executor::SetDynamicStateWhole(const Cp::RegisterFile& r, const GS::GraphicsPipelineState& st, bool indexed) {
+    EmitDynamicState(ComputeDynamicState(r, st, indexed, DynamicInputs()));
+}
+
+DynamicStateInputs Executor::DynamicInputs() const {
+    DynamicStateInputs in;
+    in.max_viewport_width = ctx_.Caps().max_viewport_width;
+    in.max_viewport_height = ctx_.Caps().max_viewport_height;
+    in.list_restart = ctx_.Caps().list_restart;
+    in.patch_list_restart = ctx_.Caps().patch_list_restart;
+    in.movie_fit = movie_fit_;
+    in.jitter = jitter_draw_;
+    in.jitter_x = jitter_x_;
+    in.jitter_y = jitter_y_;
+    in.stencil_override = stencil_override_;
+    in.stencil_override_ref = stencil_override_ref_;
+    in.stencil_override_bf = stencil_override_bf_;
+    return in;
+}
+
+void Executor::EmitDynamicState(const DynamicStateValues& v) {
     const auto& f = Fn();
     const VkCommandBuffer cb = cur_.cb;
-    const u32 clip = r.Get(kPaClClipCntl);
-    const u32 vte = r.Get(kPaClVteCntl);
-    // scissor: screen ∩ window ∩ generic (+ window offset)
-    const u32 woff = r.Get(kWindowOffset);
-    const bool enable_offset = (r.Get(kWindowScissorTl) >> 31) == 0;
-    const s32 ox = enable_offset ? Lo16(woff) : 0, oy = enable_offset ? Hi16(woff) : 0;
-    const u32 wtl = r.Get(kWindowScissorTl), wbr = r.Get(kWindowScissorBr);
-    const u32 gtl = r.Get(kGenericScissorTl), gbr = r.Get(kGenericScissorBr);
-    const u32 stl = r.Get(kScreenScissorTl), sbr = r.Get(kScreenScissorBr);
-    s32 tlx = std::max({Lo16(stl), static_cast<s32>(static_cast<s16>((wtl & 0x7FFF) + ox)),
-                        static_cast<s32>(static_cast<s16>((gtl & 0x7FFF) + ox))});
-    s32 tly = std::max({Hi16(stl), static_cast<s32>(static_cast<s16>(((wtl >> 16) & 0x7FFF) + oy)),
-                        static_cast<s32>(static_cast<s16>(((gtl >> 16) & 0x7FFF) + oy))});
-    s32 brx = std::min({Lo16(sbr), static_cast<s32>(static_cast<s16>((wbr & 0x7FFF) + ox)),
-                        static_cast<s32>(static_cast<s16>((gbr & 0x7FFF) + ox))});
-    s32 bry = std::min({Hi16(sbr), static_cast<s32>(static_cast<s16>(((wbr >> 16) & 0x7FFF) + oy)),
-                        static_cast<s32>(static_cast<s16>(((gbr >> 16) & 0x7FFF) + oy))});
-    const bool vport_scissor = (r.Get(kPaScModeCntl0) >> 1) & 1;
-    std::array<VkViewport, 16> vps{};
-    std::array<VkRect2D, 16> scs{};
-    u32 n = 0;
-    for (u32 i = 0; i < 16; ++i) {
-        const u32 base = kViewport0 + i * 6;
-        const float xscale_raw = F(r, base + 0);
-        if (xscale_raw == 0.0f) {
-            continue;
-        }
-        const float zscale = (vte >> 4) & 1 ? F(r, base + 4) : 1.0f;
-        const float zoffset = (vte >> 5) & 1 ? F(r, base + 5) : 0.0f;
-        VkViewport v{};
-        if (((clip >> 19) & 1) == 0) { // [-W, W]
-            v.minDepth = zoffset - zscale;
-            v.maxDepth = zoffset + zscale;
-        } else {
-            v.minDepth = zoffset;
-            v.maxDepth = zoffset + zscale;
-        }
-        v.minDepth = std::clamp(v.minDepth, 0.0f, 1.0f);
-        v.maxDepth = std::clamp(v.maxDepth, 0.0f, 1.0f);
-        if ((clip >> 16) & 1) { // clipping disabled: the shader maps screen space into a 16K window
-            v.x = 0.0f;
-            v.y = 0.0f;
-            v.width = static_cast<float>(std::min<u32>(ctx_.Caps().max_viewport_width, 16384));
-            v.height = static_cast<float>(std::min<u32>(ctx_.Caps().max_viewport_height, 16384));
-        } else {
-            const float xscale = (vte & 1) ? xscale_raw : 1.0f;
-            const float xoffset = (vte >> 1) & 1 ? F(r, base + 1) : 0.0f;
-            const float yscale = (vte >> 2) & 1 ? F(r, base + 2) : 1.0f;
-            const float yoffset = (vte >> 3) & 1 ? F(r, base + 3) : 0.0f;
-            v.x = xoffset - xscale;
-            v.y = yoffset - yscale;
-            v.width = xscale * 2.0f;
-            v.height = yscale * 2.0f;
-            if (jitter_draw_) { // upscaling: the scene's sub-pixel jitter (render pixels)
-                v.x += jitter_x_;
-                v.y += jitter_y_;
-            }
-        }
-        s32 ax = tlx, ay = tly, bx = brx, by = bry;
-        if (vport_scissor) {
-            const u32 vtl = r.Get(kViewportScissor0 + i * 2), vbr = r.Get(kViewportScissor0 + i * 2 + 1);
-            ax = std::max(ax, static_cast<s32>(vtl & 0x7FFF));
-            ay = std::max(ay, static_cast<s32>((vtl >> 16) & 0x7FFF));
-            bx = std::min(std::clamp(bx, 0, 16384), static_cast<s32>(vbr & 0x7FFF));
-            by = std::min(std::clamp(by, 0, 16384), static_cast<s32>((vbr >> 16) & 0x7FFF));
-        }
-        ax = std::max(ax, 0);
-        ay = std::max(ay, 0);
-        vps[n] = v;
-        scs[n] = {{ax, ay}, {static_cast<u32>(std::max(bx - ax, 0)), static_cast<u32>(std::max(by - ay, 0))}};
-        ++n;
-    }
-    if (n == 0) {
-        vps[0] = {-1.0f, -1.0f, 1.0f, 1.0f, 0.0f, 1.0f};
-        scs[0] = {{0, 0}, {1, 1}};
-        n = 1;
-    }
-    if (movie_fit_) { // (the movie draw, see movie_fit_) the viewport: the 16:9 box centred in the target
-        VkViewport& v = vps[0];
-        const float cx = v.x + v.width / 2, cy = v.y + v.height / 2;
-        if (std::abs(v.width) / std::abs(v.height) > 16.0f / 9.0f) {
-            v.width = std::copysign(std::abs(v.height) * 16.0f / 9.0f, v.width);
-        } else {
-            v.height = std::copysign(std::abs(v.width) * 9.0f / 16.0f, v.height);
-        }
-        v.x = cx - v.width / 2;
-        v.y = cy - v.height / 2;
-    }
+    const u32 n = v.count;
     DynShadow& sh = dyn_;
     const bool all = !sh.valid;
     sh.valid = true;
@@ -4402,106 +4303,52 @@ void Executor::SetDynamicStateWhole(const Cp::RegisterFile& r, const GS::Graphic
         ++dyn_skipped_;
         return false;
     };
-    if (changed(n != sh.vp_count || std::memcmp(vps.data(), sh.vps.data(), n * sizeof(VkViewport)) != 0 ||
-                std::memcmp(scs.data(), sh.scs.data(), n * sizeof(VkRect2D)) != 0)) {
-        f.vkCmdSetViewportWithCount(cb, n, vps.data());
-        f.vkCmdSetScissorWithCount(cb, n, scs.data());
+    if (changed(n != sh.vp_count || std::memcmp(v.viewports.data(), sh.vps.data(), n * sizeof(VkViewport)) != 0 ||
+                std::memcmp(v.scissors.data(), sh.scs.data(), n * sizeof(VkRect2D)) != 0)) {
+        f.vkCmdSetViewportWithCount(cb, n, v.viewports.data());
+        f.vkCmdSetScissorWithCount(cb, n, v.scissors.data());
         sh.vp_count = n;
-        std::memcpy(sh.vps.data(), vps.data(), n * sizeof(VkViewport));
-        std::memcpy(sh.scs.data(), scs.data(), n * sizeof(VkRect2D));
+        std::memcpy(sh.vps.data(), v.viewports.data(), n * sizeof(VkViewport));
+        std::memcpy(sh.scs.data(), v.scissors.data(), n * sizeof(VkRect2D));
     }
-
     // depth / stencil
-    const u32 dc = r.Get(kDbDepthControl);
-    const u32 rc = r.Get(kDbRenderControl);
-    const bool depth_valid = (r.Get(kDbZInfo) & 3) != 0, stencil_valid = (r.Get(kDbStencilInfo) & 1) != 0;
-    const VkBool32 depth_test = ((dc >> 1) & 1) && depth_valid;
-    const VkBool32 depth_write = depth_test && ((dc >> 2) & 1) && (rc & 1) == 0;
-    const VkCompareOp depth_op = CompareOp((dc >> 4) & 7).value;
-    if (changed(depth_test != sh.depth_test)) {
-        f.vkCmdSetDepthTestEnable(cb, depth_test);
-        sh.depth_test = depth_test;
+    if (changed(v.depth_test != sh.depth_test)) {
+        f.vkCmdSetDepthTestEnable(cb, v.depth_test);
+        sh.depth_test = v.depth_test;
     }
-    if (changed(depth_write != sh.depth_write)) {
-        f.vkCmdSetDepthWriteEnable(cb, depth_write);
-        sh.depth_write = depth_write;
+    if (changed(v.depth_write != sh.depth_write)) {
+        f.vkCmdSetDepthWriteEnable(cb, v.depth_write);
+        sh.depth_write = v.depth_write;
     }
-    if (changed(depth_op != sh.depth_op)) {
-        f.vkCmdSetDepthCompareOp(cb, depth_op);
-        sh.depth_op = depth_op;
+    if (changed(v.depth_op != sh.depth_op)) {
+        f.vkCmdSetDepthCompareOp(cb, v.depth_op);
+        sh.depth_op = v.depth_op;
     }
-    const VkBool32 bounds = (dc >> 3) & 1;
-    if (changed(bounds != sh.bounds_test)) {
-        f.vkCmdSetDepthBoundsTestEnable(cb, bounds);
-        sh.bounds_test = bounds;
+    if (changed(v.bounds_test != sh.bounds_test)) {
+        f.vkCmdSetDepthBoundsTestEnable(cb, v.bounds_test);
+        sh.bounds_test = v.bounds_test;
     }
-    const float bmin = std::clamp(F(r, kDbDepthBoundsMin), 0.0f, 1.0f), bmax = std::clamp(F(r, kDbDepthBoundsMax), 0.0f, 1.0f);
-    if (changed(bmin != sh.bounds[0] || bmax != sh.bounds[1])) {
-        f.vkCmdSetDepthBounds(cb, bmin, bmax);
-        sh.bounds[0] = bmin;
-        sh.bounds[1] = bmax;
+    if (changed(v.bounds[0] != sh.bounds[0] || v.bounds[1] != sh.bounds[1])) {
+        f.vkCmdSetDepthBounds(cb, v.bounds[0], v.bounds[1]);
+        sh.bounds[0] = v.bounds[0];
+        sh.bounds[1] = v.bounds[1];
     }
-    const u32 pc = r.Get(kPaSuScModeCntl);
-    const VkBool32 bias = ((pc >> 11) & 7) != 0;
-    if (changed(bias != sh.bias_enable)) {
-        f.vkCmdSetDepthBiasEnable(cb, bias);
-        sh.bias_enable = bias;
+    if (changed(v.bias_enable != sh.bias_enable)) {
+        f.vkCmdSetDepthBiasEnable(cb, v.bias_enable);
+        sh.bias_enable = v.bias_enable;
     }
-    if (bias) {
-        const bool front = (pc >> 11) & 1;
-        const float offset = F(r, kPolyOffsetClamp + (front ? 2 : 4));
-        const float scale = F(r, kPolyOffsetClamp + (front ? 1 : 3));
-        const float b3[3] = {offset, F(r, kPolyOffsetClamp), scale / 16.0f};
-        if (changed(!sh.bias_set || std::memcmp(b3, sh.bias, sizeof(b3)) != 0)) {
-            f.vkCmdSetDepthBias(cb, b3[0], b3[1], b3[2]);
-            std::memcpy(sh.bias, b3, sizeof(b3));
+    if (v.bias_enable) {
+        if (changed(!sh.bias_set || std::memcmp(v.bias.data(), sh.bias, sizeof(sh.bias)) != 0)) {
+            f.vkCmdSetDepthBias(cb, v.bias[0], v.bias[1], v.bias[2]);
+            std::memcpy(sh.bias, v.bias.data(), sizeof(sh.bias));
             sh.bias_set = true;
         }
     }
-    const VkBool32 stencil = (dc & 1) && stencil_valid;
-    if (changed(stencil != sh.stencil_test)) {
-        f.vkCmdSetStencilTestEnable(cb, stencil);
-        sh.stencil_test = stencil;
+    if (changed(v.stencil_test != sh.stencil_test)) {
+        f.vkCmdSetStencilTestEnable(cb, v.stencil_test);
+        sh.stencil_test = v.stencil_test;
     }
     // the stencil faces as this draw wants them, set where they differ
-    DynShadow::Face want_front{}, want_back{};
-    if (stencil) {
-        const u32 sc = r.Get(kDbStencilControl);
-        const bool backface = (dc >> 7) & 1;
-        const auto ops = [&](u32 shift) {
-            return std::array<VkStencilOp, 3>{StencilOp((sc >> shift) & 0xF).value, StencilOp((sc >> (shift + 4)) & 0xF).value,
-                                              StencilOp((sc >> (shift + 8)) & 0xF).value};
-        };
-        const auto fo = ops(0);
-        const auto bo = backface ? ops(12) : fo;
-        const VkCompareOp ffunc = CompareOp((dc >> 8) & 7).value;
-        const VkCompareOp bfunc = backface ? CompareOp((dc >> 20) & 7).value : ffunc;
-        want_front = {fo[0], fo[1], fo[2], ffunc};
-        want_back = {bo[0], bo[1], bo[2], bfunc};
-        // (Phase 6: a G-buffer run member recorded in full has its own reference on the run's registers)
-        const u32 fr = stencil_override_ ? stencil_override_ref_ : r.Get(kDbStencilRefMask);
-        const u32 br = stencil_override_ ? stencil_override_bf_ : r.Get(kDbStencilRefMaskBf);
-        const u32 front_ref = fr, back_ref = backface ? br : front_ref;
-        const auto uses_op_val = [&](u32 shift) {
-            for (u32 k = 0; k < 3; ++k) {
-                if (((sc >> (shift + 4 * k)) & 0xF) == 4) { // ReplaceOp: the op value
-                    return true;
-                }
-            }
-            return false;
-        };
-        const bool fop = uses_op_val(0), bop = backface ? uses_op_val(12) : fop;
-        const bool clear = (rc >> 1) & 1;
-        want_front.reference = fop ? (front_ref >> 24) : (front_ref & 0xFF);
-        want_back.reference = bop ? (back_ref >> 24) : (back_ref & 0xFF);
-        want_front.write_mask = clear ? 0 : (front_ref >> 16) & 0xFF;
-        want_back.write_mask = clear ? 0 : (back_ref >> 16) & 0xFF;
-        want_front.compare_mask = (front_ref >> 8) & 0xFF;
-        want_back.compare_mask = (back_ref >> 8) & 0xFF;
-    } else {
-        want_front = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS, 0, 0, 0};
-        want_back = want_front;
-    }
     const auto set_face = [&](VkStencilFaceFlags face, const DynShadow::Face& w, DynShadow::Face& have) {
         if (changed(w.fail != have.fail || w.pass != have.pass || w.depth_fail != have.depth_fail ||
                     w.compare != have.compare)) {
@@ -4518,58 +4365,38 @@ void Executor::SetDynamicStateWhole(const Cp::RegisterFile& r, const GS::Graphic
         }
         have = w;
     };
-    set_face(VK_STENCIL_FACE_FRONT_BIT, want_front, sh.front);
-    set_face(VK_STENCIL_FACE_BACK_BIT, want_back, sh.back);
+    set_face(VK_STENCIL_FACE_FRONT_BIT, v.front, sh.front);
+    set_face(VK_STENCIL_FACE_BACK_BIT, v.back, sh.back);
     // primitive state
-    const bool rect_quad = st.prim_type == 17 || st.prim_type == 19;
-    const auto topo = PrimitiveType(st.prim_type).value;
-    const bool list = topo == VK_PRIMITIVE_TOPOLOGY_POINT_LIST || topo == VK_PRIMITIVE_TOPOLOGY_LINE_LIST ||
-                      topo == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST ||
-                      topo == VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY ||
-                      topo == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY;
-    const bool restart = (r.Get(kVgtMultiPrimIbResetEn) & 1) && indexed &&
-                         (ctx_.Caps().list_restart || !list) && (ctx_.Caps().patch_list_restart || !rect_quad);
-    if (changed(static_cast<VkBool32>(restart) != sh.restart)) {
-        f.vkCmdSetPrimitiveRestartEnable(cb, restart);
-        sh.restart = restart;
+    if (changed(v.restart != sh.restart)) {
+        f.vkCmdSetPrimitiveRestartEnable(cb, v.restart);
+        sh.restart = v.restart;
     }
-    const VkBool32 discard = (clip >> 22) & 1;
-    if (changed(discard != sh.discard)) {
-        f.vkCmdSetRasterizerDiscardEnable(cb, discard);
-        sh.discard = discard;
+    if (changed(v.discard != sh.discard)) {
+        f.vkCmdSetRasterizerDiscardEnable(cb, v.discard);
+        sh.discard = v.discard;
     }
-    const auto culled = IsPrimitiveCulled(st.prim_type);
-    const VkCullModeFlags cull = culled.value ? CullMode(pc & 3).value : VK_CULL_MODE_NONE;
-    if (changed(cull != sh.cull)) {
-        f.vkCmdSetCullMode(cb, cull);
-        sh.cull = cull;
+    if (changed(v.cull != sh.cull)) {
+        f.vkCmdSetCullMode(cb, v.cull);
+        sh.cull = v.cull;
     }
-    const VkFrontFace front_face = FrontFace((pc >> 2) & 1).value;
-    if (changed(front_face != sh.front_face)) {
-        f.vkCmdSetFrontFace(cb, front_face);
-        sh.front_face = front_face;
+    if (changed(v.front_face != sh.front_face)) {
+        f.vkCmdSetFrontFace(cb, v.front_face);
+        sh.front_face = v.front_face;
     }
     if (changed(sh.line_width != 1.0f)) {
         f.vkCmdSetLineWidth(cb, 1.0f);
         sh.line_width = 1.0f;
     }
-    const float bc[4] = {F(r, kCbBlendRed), F(r, kCbBlendRed + 1), F(r, kCbBlendRed + 2), F(r, kCbBlendRed + 3)};
-    if (changed(std::memcmp(bc, sh.blend, sizeof(bc)) != 0)) {
-        f.vkCmdSetBlendConstants(cb, bc);
-        std::memcpy(sh.blend, bc, sizeof(bc));
+    if (changed(std::memcmp(v.blend.data(), sh.blend, sizeof(sh.blend)) != 0)) {
+        f.vkCmdSetBlendConstants(cb, v.blend.data());
+        std::memcpy(sh.blend, v.blend.data(), sizeof(sh.blend));
     }
-    if (ctx_.Caps().color_write_mask_dynamic) {
-        const u32 num_color = static_cast<u32>(std::bit_width(st.mrt_mask & 0xFFu));
-        if (num_color > 0) {
-            std::array<VkColorComponentFlags, 8> masks{};
-            for (u32 i = 0; i < num_color; ++i) {
-                masks[i] = st.targets[i].write_mask & 0xF;
-            }
-            if (changed(num_color != sh.color_masks_count || masks != sh.color_masks)) {
-                f.vkCmdSetColorWriteMaskEXT(cb, 0, num_color, masks.data());
-                sh.color_masks_count = num_color;
-                sh.color_masks = masks;
-            }
+    if (ctx_.Caps().color_write_mask_dynamic && v.color_masks_count > 0) {
+        if (changed(v.color_masks_count != sh.color_masks_count || v.color_masks != sh.color_masks)) {
+            f.vkCmdSetColorWriteMaskEXT(cb, 0, v.color_masks_count, v.color_masks.data());
+            sh.color_masks_count = v.color_masks_count;
+            sh.color_masks = v.color_masks;
         }
     }
 }

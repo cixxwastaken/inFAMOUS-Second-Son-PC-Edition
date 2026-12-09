@@ -2439,28 +2439,6 @@ bool Executor::GuestRange(u64 addr, u64 size, bool write, u64 align, VkBuffer& b
     return ok;
 }
 
-void Executor::SpecCount(u64 addr, u64 size, BufferCache::Residency res, const BufferCache::Range& r) {
-    if (res == BufferCache::Residency::All) {
-        ++stats_.spec_all;
-        const u64 now = buffers_.ResidencyGen();
-        constexpr u32 kBack[3] = {4, 16, 64};
-        for (u32 k = 0; k < 3; ++k) {
-            stats_.spec_held[k] += spec_window_.HeldFor(kBack[k], now) ? 1 : 0;
-        }
-    }
-    if (spec_diag_ == 2) {
-        BufferCache::Range sr{};
-        u64 gen = 0;
-        const BufferCache::Residency sres = buffers_.ClassifyShared(addr, size, sr, gen);
-        const bool same = sres == res && (res != BufferCache::Residency::All ||
-                                          (sr.buffer == r.buffer && sr.offset == r.offset && sr.size == r.size));
-        if (!same && stats_.spec_shared_mismatch++ < 8) {
-            SSPC_LOG(GPU, Error, "SSPC_DIAG_SPEC=verify: ClassifyShared({:#x}, {}) = {} but Classify = {}", addr, size,
-                     static_cast<int>(sres), static_cast<int>(res));
-        }
-    }
-}
-
 bool Executor::GuestRangeImpl(u64 addr, u64 size, bool write, u64 align, VkBuffer& buffer, u64& offset, u64& avail) {
     constexpr u64 kStreamMax = 16 * 1024; // the bridge's STREAM_THRESHOLD (16 KiB)
     if (!write && size <= kStreamMax) {
@@ -2468,9 +2446,6 @@ bool Executor::GuestRangeImpl(u64 addr, u64 size, bool write, u64 align, VkBuffe
         u64 tt = GS::FineTicks();
         const BufferCache::Residency res = buffers_.Classify(addr, size, r);
         stats_.t_classify += GS::FineTicks() - tt;
-        if (spec_diag_ > 0) {
-            SpecCount(addr, size, res, r);
-        }
         if (res == BufferCache::Residency::All) {
             buffer = r.buffer;
             offset = r.offset;
@@ -5462,18 +5437,6 @@ private:
 
 void Executor::RecordDraw(const Cp::DrawDescriptor& d, const PreparedCommand& pc, u64 t0) {
     GBufferRecordStages gb;
-    if (spec_diag_ < 0) {
-        char v[8] = {};
-        const DWORD n = GetEnvironmentVariableA("SSPC_DIAG_SPEC", v, sizeof(v));
-        spec_diag_ = n == 1 && v[0] == '1' ? 1 : n == 6 && std::string_view(v) == "verify" ? 2 : 0;
-        if (spec_diag_ != 0) {
-            SSPC_LOG(GPU, Warning, "DIAGNOSTIC: SSPC_DIAG_SPEC={} - residency speculation counted{}", v,
-                     spec_diag_ == 2 ? ", ClassifyShared compared with Classify" : "");
-        }
-    }
-    if (spec_diag_ != 0) {
-        spec_window_.Push(buffers_.ResidencyGen());
-    }
     stream_pipe_ = 0;
     run_ok_ = false;
     ++stats_.draws;

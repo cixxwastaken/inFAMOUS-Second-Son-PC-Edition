@@ -94,9 +94,6 @@ struct ExecutorStats {
     u64 streamed = 0, streamed_bytes = 0; ///< small read-only ranges the CPU rewrote, copied into the stream ring
     u64 ring_mirror_copies = 0;           ///< hybrid ring: host -> video memory copies at the head of submissions
     u64 stream_promotions = 0;            ///< small read-only ranges cached instead of streamed (BufferCache::Promotable)
-    /// SSPC_DIAG_SPEC: small ranges Classify found all resident; of them, those a classification 4 / 16 / 64 draws
-    /// earlier would still be valid for (no residency change since); =verify: ClassifyShared disagreeing with Classify
-    u64 spec_all = 0, spec_held[3] = {}, spec_shared_mismatch = 0;
     u64 binds_skipped = 0, push_constants_skipped = 0; ///< draws repeating the bound pipeline / pushed constants
     u64 dyn_memo_hits = 0; ///< SSPC_CITY_DYN_MEMO: draws whose dynamic state was not computed again (DynMemo)
     /// SSPC_CITY_BATCH: draws recorded as one draw (batches, the draws in them, batches recorded draw by draw after all)
@@ -759,8 +756,6 @@ private:
     std::vector<std::pair<u64, u64>> geo_sources_;
     std::vector<u32> geo_versions_;
     int stream_who_on_ = -1;
-    int spec_diag_ = -1;      ///< SSPC_DIAG_SPEC: 0 off, 1 counts, 2 verify (read at the first draw)
-    SpecWindow spec_window_;  ///< the residency generations at the last draw starts (SSPC_DIAG_SPEC)
     u32 stream_pipe_ = 0; ///< the draw being recorded (its pipeline + 1; 0 other commands)
     std::unordered_map<u32, std::array<u64, 2>> stream_who_; ///< pipeline + 1 -> ranges, bytes
     u8 last_batch_reject_ = 0;
@@ -1052,8 +1047,6 @@ private:
     /// for a small read-only range the CPU rewrote, or the host import. `avail`: bytes usable from `offset`.
     bool GuestRange(u64 addr, u64 size, bool write, u64 align, VkBuffer& buffer, u64& offset, u64& avail);
     bool GuestRangeImpl(u64 addr, u64 size, bool write, u64 align, VkBuffer& buffer, u64& offset, u64& avail);
-    /// SSPC_DIAG_SPEC: counts one Classify result (spec_all, spec_held; =verify: compared with ClassifyShared)
-    void SpecCount(u64 addr, u64 size, BufferCache::Residency res, const BufferCache::Range& r);
     u64 DiagBegin(std::string text);
     void DiagEnd(u64 id);
 

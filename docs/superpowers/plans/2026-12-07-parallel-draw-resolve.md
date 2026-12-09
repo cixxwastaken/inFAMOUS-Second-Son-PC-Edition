@@ -6,6 +6,13 @@
 computing each draw's register-derived state, and the residency of its small buffers, on worker threads ahead of it,
 with a command stream identical to today's.
 
+> **Amendment 2026-12-09:** the speculative buffer classification was measured (Task 2, run of 2026-12-09: 0
+> mismatches, but only 47 % of classifications still held 16 draws later, 13 % at 64; classification costs
+> 0.3–0.5 ms a frame, so ~0.2 ms at best) and dropped: Task 2 was reverted (2cd0701). Everything below that names
+> `SpecRange`, `ClassifyShared`, `ResidencyGen`, `SSPC_DIAG_SPEC`, `SSPC_PAR_RESOLVE_SPEC`, `spec_used` or
+> `spec_stale` no longer applies; buffers stay wholly on the commit side. Task 4's gate is `resolve_ms` p50 >= 3 ms
+> alone. City baseline from that run (draws >= 8000): `par_busy` p50 13.4 ms, frontend 8.5 ms.
+
 **Architecture:** "Parallel recording" in the Vulkan sense (secondary command buffers) would not help: the `vkCmd*`
 calls already run on the emitter thread (`vk_emit.cpp`). What costs the time is the executor's own work per draw.
 The stage-timing run of 2026-12-07 (city, 55 FPS) split the recording thread's 11.9 ms per frame into binding 6.7
@@ -203,19 +210,11 @@ Done in commits 2753e74..b7a6477 (19 checks pass; checked in game).
 - Test: `tests/record/test_draw_resolve.cpp`
 
 **Interfaces:**
-- Consumes: Task 1's `DynamicStateValues`, `ComputeDynamicState`; Task 2's `ClassifyShared`, `ResidencyGen`,
-  `ApplyPending`.
+- Consumes: Task 1's `DynamicStateValues`, `ComputeDynamicState`.
 - Produces:
   ```cpp
-  struct SpecRange {                     // a speculative classification
-      bool all = false;                  // Residency::All when made
-      u64 gen = 0;                       // ResidencyGen() it was made at
-      VkBuffer buffer = VK_NULL_HANDLE;
-      u64 offset = 0, avail = 0;
-      bool operator==(const SpecRange&) const = default;
-  };
   struct StageResolve {                  // one stage's plan
-      struct Buffer { u64 address, size; bool written; SpecRange spec; bool operator==(const Buffer&) const = default; };
+      struct Buffer { u64 address, size; bool written; bool operator==(const Buffer&) const = default; };
       std::vector<Buffer> buffers;       // plan.buffers' Guest entries, in plan order
       std::vector<u64> tex_memo_keys;    // TexMemoKey(desc.raw, flags), in plan.images order
       std::vector<SamplerParams> samplers; // BuildSamplerParams' result, in plan.samplers order
@@ -232,10 +231,8 @@ Done in commits 2753e74..b7a6477 (19 checks pass; checked in game).
       bool operator==(const DrawResolve&) const = default;
   };
   void ResolveDraw(const Cp::RegisterFile& r, const Cp::DrawDescriptor& d, const PreparedCommand& pc,
-                   const ResolveContext& ctx, const BufferCache* spec_cache, DrawResolve& out);
+                   const ResolveContext& ctx, DrawResolve& out); // `out`'s vectors keep their capacity
   ```
-  - `spec_cache == nullptr` leaves every `spec.all` false (`SSPC_PAR_RESOLVE_SPEC=off`). Only ranges that are
-    read-only and at most 16 KiB (`kStreamMax`) are classified.
   - `TargetKeyInputs` is today's `Executor::TargetInputs` (`vk_executor.h:530`), moved into `vk_draw_resolve.h`
     with `epoch` left for commit to fill.
   - `VertexInputResolve` holds one `vbind` entry, one `vattr` entry (the types those vectors have today) and
@@ -243,9 +240,6 @@ Done in commits 2753e74..b7a6477 (19 checks pass; checked in game).
   - `SamplerParams` (`vk_formats.h:150`) gets a defaulted `operator==` if it has none.
   - `ResolveContext` holds the constant device limits resolve reads (`min_storage_buffer_alignment`, viewport
     maxima).
-  - `GuestRange(..., const SpecRange* spec)`: at its top, `buffers_.ApplyPending()`; if `spec && spec->all &&
-    spec->gen == buffers_.ResidencyGen()`, take `spec`'s buffer, offset and avail and count `spec_used`; else run
-    today's path and count `spec_stale` when `spec->all` was set.
   - `RecordDraw(const Cp::DrawDescriptor&, const PreparedCommand&, u64 t0, const DrawResolve& res)` and
     `BindStage(..., const StageResolve& res)` read their inputs from `res`. The old `RecordDraw` signature resolves
     into a member `inline_res_` and calls the new one.
@@ -255,16 +249,15 @@ Done in commits 2753e74..b7a6477 (19 checks pass; checked in game).
     2`, capacity 8 or more.
   - `resolve_filtered_draw`: a draw `DrawFiltered` refuses (primitive None) has `filtered == true` and empty
     stages.
-  - `resolve_without_cache_has_no_spec`: with `spec_cache == nullptr`, every `vs.buffers[i].spec.all` is false.
   - Build the `PreparedCommand` from a `GS::StageView` with a hand-made `plan`: 2 buffers, 1 image, 1 sampler.
 - [ ] **Step 2: Run them and make sure they fail.** Expect a build failure: `ResolveDraw` undefined.
 - [ ] **Step 3: Implement `ResolveDraw` and the commit side.** Move each computation named in `DrawResolve` out of
   `RecordDraw`/`BindStage`. Anything that writes `buffers_`, reads or writes `images_`, `tex_memo_`, `target_cache_`
   contents, `cur_`, `rendering_` or the stream ring stays in commit. Time `ResolveDraw` with `__rdtsc` and add it to
-  the frame log as `resolve_ms`; add `spec_used`/`spec_stale` per frame to the speculation log line.
+  the frame log as `resolve_ms`.
 - [ ] **Step 4: Run the tests and the full build** (exit 0 for both).
-- [ ] **Step 5: Check in game.** 2 minutes in Chinatown and one movie with `SSPC_DIAG_SPEC=verify`: the image looks
-  unchanged, `shared mismatches` stays 0, and `spec_used` is most of the all-resident small classifications.
+- [ ] **Step 5: Check in game.** 2 minutes in Chinatown and one movie: the image looks unchanged and the session log
+  shows no new error.
 - [ ] **Step 6: Commit** with the message "Record: a draw's resolve apart from its commit (inline), resolve_ms in the
   frame log".
 

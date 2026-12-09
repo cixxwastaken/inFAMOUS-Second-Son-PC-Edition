@@ -94,6 +94,9 @@ struct ExecutorStats {
     u64 streamed = 0, streamed_bytes = 0; ///< small read-only ranges the CPU rewrote, copied into the stream ring
     u64 ring_mirror_copies = 0;           ///< hybrid ring: host -> video memory copies at the head of submissions
     u64 stream_promotions = 0;            ///< small read-only ranges cached instead of streamed (BufferCache::Promotable)
+    /// SSPC_DIAG_RESOLVE: ResolveDraw's time (TSC ticks) and calls, timed beside RecordDraw (its result not used);
+    /// =verify: draws whose resolved vertex descriptions or push viewport differ from what RecordDraw built
+    u64 t_resolve = 0, n_resolve = 0, resolve_mismatch = 0;
     u64 binds_skipped = 0, push_constants_skipped = 0; ///< draws repeating the bound pipeline / pushed constants
     u64 dyn_memo_hits = 0; ///< SSPC_CITY_DYN_MEMO: draws whose dynamic state was not computed again (DynMemo)
     /// SSPC_CITY_BATCH: draws recorded as one draw (batches, the draws in them, batches recorded draw by draw after all)
@@ -756,6 +759,9 @@ private:
     std::vector<std::pair<u64, u64>> geo_sources_;
     std::vector<u32> geo_versions_;
     int stream_who_on_ = -1;
+    int resolve_diag_ = -1;     ///< SSPC_DIAG_RESOLVE: 0 off, 1 timed, 2 verify (read at the first draw)
+    DrawResolve resolve_diag_out_; ///< (SSPC_DIAG_RESOLVE: its capacity kept)
+    void ResolveDiagCheck(const PushData& push); ///< SSPC_DIAG_RESOLVE=verify after the vertex inputs
     u32 stream_pipe_ = 0; ///< the draw being recorded (its pipeline + 1; 0 other commands)
     std::unordered_map<u32, std::array<u64, 2>> stream_who_; ///< pipeline + 1 -> ranges, bytes
     u8 last_batch_reject_ = 0;

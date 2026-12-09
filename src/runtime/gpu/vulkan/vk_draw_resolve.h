@@ -11,10 +11,17 @@
 #include <vulkan/vulkan_core.h>
 
 #include "base/abi.h"
+#include <vector>
+
 #include "runtime/gpu/cp_registers.h"
+#include "runtime/gpu/shader/shader_resources.h"
+#include "runtime/gpu/vulkan/vk_formats.h"
 
 namespace SecondSon::Gpu::Shader {
 struct GraphicsPipelineState;
+}
+namespace SecondSon::Gpu::Cp {
+struct DrawDescriptor;
 }
 
 namespace SecondSon::Gpu::Vk {
@@ -100,5 +107,65 @@ struct DynamicStateValues {
 
 DynamicStateValues ComputeDynamicState(const Cp::RegisterFile& r, const GS::GraphicsPipelineState& st,
                                        bool indexed, const DynamicStateInputs& in);
+
+/// TexMemo's binding flags and key (BindStage; a run member's own textures - DrawRunMembers)
+inline u32 TexFlags(const GS::ImageBinding& im) {
+    return (im.depth ? 1u : 0u) | (im.array ? 2u : 0u) | (im.storage ? 4u : 0u) | (im.view_type << 3);
+}
+inline u64 TexMemoKey(const std::array<u32, 8>& raw, u32 flags) {
+    u64 key = flags;
+    for (const u32 w : raw) {
+        key = (key ^ w) * 0x100000001B3ull;
+    }
+    return key;
+}
+
+/// Device limits a resolve reads (constant after startup).
+struct ResolveContext {
+    u64 min_storage_buffer_alignment = 4;
+    u32 max_viewport_width = 0, max_viewport_height = 0;
+    bool custom_border_color = false;
+};
+
+/// One vertex attribute: its descriptions as the commands take them and its guest range (no VkBuffer: commit's).
+struct VertexInputResolve {
+    VkVertexInputBindingDescription2EXT bind{};
+    VkVertexInputAttributeDescription2EXT attr{};
+    u64 address = 0, size = 0; ///< size 0: a null binding
+    bool operator==(const VertexInputResolve& o) const;
+};
+
+/// One stage's resolve: what BindStage computes from the stage's plan alone.
+struct StageResolve {
+    struct Buffer {
+        u64 address = 0, size = 0;
+        bool written = false;
+        bool operator==(const Buffer&) const = default;
+    };
+    std::vector<Buffer> buffers;        ///< the plan's usable guest buffers, in plan order
+    std::vector<u32> tex_flags;         ///< TexFlags, in plan.images order
+    std::vector<u64> tex_memo_keys;     ///< TexMemoKey(desc.raw, flags), in plan.images order
+    std::vector<SamplerParams> samplers; ///< BuildSamplerParams (ImageCache::Sampler's caps), in plan.samplers order
+    bool operator==(const StageResolve&) const = default;
+};
+
+/// A draw's resolve: the values its commands are given, from its registers and its frontend preparation alone.
+struct DrawResolve {
+    std::array<float, 4> push_viewport{}; ///< PushData's xscale, xoffset, yscale, yoffset
+    std::array<u32, 4> target_versions{}; ///< the colour/depth format and target groups' register versions
+    u32 mode = 0, target_mask = 0, depth_control = 0;
+    std::vector<VertexInputResolve> vertices;
+    u32 vertex_error = 0; ///< 1 + the first attribute whose format has no Vulkan format (0: none)
+    u64 index_address = 0, index_size = 0; ///< index_size 0: not indexed / no indices
+    DynamicStateValues dynamic;           ///< with DynamicStateInputs at their defaults (commit applies its own)
+    StageResolve vs, ps;
+    bool operator==(const DrawResolve&) const = default;
+};
+
+/// `out`'s vectors keep their capacity. `ps` nullptr: no pixel stage. A reflection nullptr: no depth samplers.
+void ResolveDraw(const Cp::RegisterFile& r, const Cp::DrawDescriptor& d, const GS::GraphicsPipelineState& st,
+                 const GS::ResourceBindingPlan& vs, const GS::ShaderReflection* vs_refl,
+                 const GS::ResourceBindingPlan* ps, const GS::ShaderReflection* ps_refl, const ResolveContext& ctx,
+                 DrawResolve& out);
 
 } // namespace SecondSon::Gpu::Vk

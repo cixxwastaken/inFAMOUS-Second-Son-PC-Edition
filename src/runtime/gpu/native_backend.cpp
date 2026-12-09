@@ -1673,6 +1673,17 @@ void Backend::Loop() {
                      static_cast<double>(ring_->MirroredBytes() - rate_mirrored) / 1048576.0 / frames);
             rate_ring_waits = ring_->Waits();
             rate_mirrored = ring_->MirroredBytes();
+            if (s.n_resolve != 0) { // (SSPC_DIAG_RESOLVE: the draw resolve timed beside each draw)
+                static u64 prev_t = 0, prev_n = 0, prev_mis = 0;
+                const double n = static_cast<double>(s.n_resolve - prev_n);
+                const double ns = static_cast<double>(GS::TicksToNs(s.t_resolve - prev_t));
+                SSPC_LOG(GPU, Info,
+                         "native backend: resolve per frame (ms): {:.2f} over {:.0f} draws ({:.0f} ns a draw), mismatches {}",
+                         per_frame(ns), n / frames, n > 0 ? ns / n : 0.0, s.resolve_mismatch - prev_mis);
+                prev_t = s.t_resolve;
+                prev_n = s.n_resolve;
+                prev_mis = s.resolve_mismatch;
+            }
             if (GS::g_fine_timing || GS::g_fine_every != 0) { // (SSPC_GPU_TIMINGS=1 or sample[:N] only)
                 SSPC_LOG(GPU, Info,
                          "native backend: draw stages per frame (ms): pipeline {:.1f}, targets {:.1f}, vertex/index {:.1f}, "

@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "runtime/gpu/command_processor.h"
+#include "runtime/gpu/image_layout.h"
 #include "runtime/gpu/shader/pipeline_state.h"
 #include "runtime/gpu/vulkan/vk_formats.h"
 
@@ -189,6 +191,120 @@ DynamicStateValues ComputeDynamicState(const Cp::RegisterFile& r, const GS::Grap
         out.color_masks[i] = st.targets[i].write_mask & 0xF;
     }
     return out;
+}
+
+bool VertexInputResolve::operator==(const VertexInputResolve& o) const {
+    return bind.binding == o.bind.binding && bind.stride == o.bind.stride && bind.inputRate == o.bind.inputRate &&
+           bind.divisor == o.bind.divisor && attr.location == o.attr.location && attr.binding == o.attr.binding &&
+           attr.format == o.attr.format && attr.offset == o.attr.offset && address == o.address && size == o.size;
+}
+
+namespace {
+
+/// BindStage's plan-only part of one stage
+void ResolveStage(const GS::ResourceBindingPlan& plan, const GS::ShaderReflection* refl, const ResolveContext& ctx,
+                  StageResolve& out) {
+    out.buffers.clear();
+    for (const auto& b : plan.buffers) {
+        if (b.kind == GS::BufferKind::Guest && b.status == GS::ResourceStatus::Ok && b.size != 0 && b.address != 0) {
+            out.buffers.push_back({b.address, b.size, b.written});
+        }
+    }
+    out.tex_flags.clear();
+    out.tex_memo_keys.clear();
+    for (const auto& im : plan.images) {
+        const u32 flags = TexFlags(im);
+        out.tex_flags.push_back(flags);
+        out.tex_memo_keys.push_back(TexMemoKey(im.desc.raw, flags));
+    }
+    // ImageCache::Sampler's caps
+    SamplerCaps caps;
+    caps.anisotropy = true;
+    caps.max_anisotropy = 16.0f;
+    caps.custom_border_color = ctx.custom_border_color;
+    caps.max_lod_bias = 15.0f;
+    out.samplers.clear();
+    for (size_t i = 0; i < plan.samplers.size(); ++i) {
+        const auto& sm = plan.samplers[i];
+        const bool depth = refl != nullptr && i < refl->samplers.size() && refl->samplers[i].is_depth;
+        out.samplers.push_back(
+            BuildSamplerParams(sm.status != GS::ResourceStatus::Ok ? GS::SamplerDesc{} : sm.desc, depth, caps));
+    }
+}
+
+} // namespace
+
+void ResolveDraw(const Cp::RegisterFile& r, const Cp::DrawDescriptor& d, const GS::GraphicsPipelineState& st,
+                 const GS::ResourceBindingPlan& vs, const GS::ShaderReflection* vs_refl,
+                 const GS::ResourceBindingPlan* ps, const GS::ShaderReflection* ps_refl, const ResolveContext& ctx,
+                 DrawResolve& out) {
+    // PushData's viewport transform (RecordDraw)
+    const u32 vte = r.Get(kPaClVteCntl);
+    out.push_viewport = {(vte & 1) ? F(r, kViewport0) : 1.0f, (vte >> 1) & 1 ? F(r, kViewport0 + 1) : 0.0f,
+                         (vte >> 2) & 1 ? F(r, kViewport0 + 2) : 1.0f, (vte >> 3) & 1 ? F(r, kViewport0 + 3) : 0.0f};
+    // the targets' register inputs (Executor::TargetInputs, without the image cache's epoch)
+    out.target_versions = {r.Version(Cp::Group::ColorFormat), r.Version(Cp::Group::ColorTarget),
+                           r.Version(Cp::Group::DepthFormat), r.Version(Cp::Group::DepthTarget)};
+    out.mode = (r.Get(kCbColorControl) >> 4) & 7;
+    out.target_mask = r.Get(kCbTargetMask);
+    out.depth_control = r.Get(kDbDepthControl) & 7;
+    // vertex inputs (RecordDraw's loop over vs.plan.vertices)
+    out.vertices.clear();
+    out.vertex_error = 0;
+    for (const auto& v : vs.vertices) {
+        const u32 slot = static_cast<u32>(out.vertices.size());
+        const u32 dfmt = v.fetch.data_format != 0 ? v.fetch.data_format : static_cast<u32>(v.desc.DataFormat());
+        const u32 raw_nfmt = v.fetch.data_format != 0 ? v.fetch.num_format : static_cast<u32>(v.desc.NumFormat());
+        const u32 nfmt = static_cast<u32>(
+            RemapNumberFormat(static_cast<NumberFormat>(raw_nfmt), static_cast<DataFormat>(dfmt)));
+        const VkFormat fmt = SurfaceFormat(dfmt, nfmt);
+        if (fmt == VK_FORMAT_UNDEFINED) {
+            out.vertex_error = slot + 1;
+            break;
+        }
+        const u32 inst = v.fetch.instance_data;
+        const u32 divisor = inst == 1 ? r.Get(kVgtInstanceStepRate0) : (inst == 2 ? r.Get(kVgtInstanceStepRate1) : 1);
+        VertexInputResolve vi;
+        vi.attr = {.sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT,
+                   .pNext = nullptr,
+                   .location = slot,
+                   .binding = slot,
+                   .format = fmt,
+                   .offset = 0};
+        vi.bind = {.sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT,
+                   .pNext = nullptr,
+                   .binding = slot,
+                   .stride = v.desc.Stride(),
+                   .inputRate = inst == 0 ? VK_VERTEX_INPUT_RATE_VERTEX : VK_VERTEX_INPUT_RATE_INSTANCE,
+                   .divisor = inst == 0 ? 1u : std::max<u32>(divisor, 1)};
+        if (v.status == GS::ResourceStatus::Ok && v.address != 0 && v.size != 0) {
+            vi.address = v.address;
+            vi.size = v.size;
+        }
+        out.vertices.push_back(vi);
+    }
+    // the index range (RecordDraw's index buffer)
+    out.index_address = 0;
+    out.index_size = 0;
+    if (d.indexed) {
+        const u64 isize = (d.index_type & 3) == 1 ? 4 : 2;
+        const u64 count = d.indirect ? d.max_index_size : std::min(d.index_count, d.max_index_size);
+        out.index_address = d.index_base + u64{d.index_offset} * isize;
+        out.index_size = count * isize;
+    }
+    DynamicStateInputs in{};
+    in.max_viewport_width = ctx.max_viewport_width;
+    in.max_viewport_height = ctx.max_viewport_height;
+    out.dynamic = ComputeDynamicState(r, st, d.indexed, in);
+    ResolveStage(vs, vs_refl, ctx, out.vs);
+    if (ps != nullptr) {
+        ResolveStage(*ps, ps_refl, ctx, out.ps);
+    } else {
+        out.ps.buffers.clear();
+        out.ps.tex_flags.clear();
+        out.ps.tex_memo_keys.clear();
+        out.ps.samplers.clear();
+    }
 }
 
 } // namespace SecondSon::Gpu::Vk

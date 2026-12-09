@@ -68,17 +68,7 @@ private:
     u64 t0_;
 };
 
-/// TexMemo's binding flags and key (BindStage; a run member's own textures - DrawRunMembers)
-u32 TexFlags(const GS::ImageBinding& im) {
-    return (im.depth ? 1u : 0u) | (im.array ? 2u : 0u) | (im.storage ? 4u : 0u) | (im.view_type << 3);
-}
-u64 TexMemoKey(const std::array<u32, 8>& raw, u32 flags) {
-    u64 key = flags;
-    for (const u32 w : raw) {
-        key = (key ^ w) * 0x100000001B3ull;
-    }
-    return key;
-}
+// TexFlags, TexMemoKey: vk_draw_resolve.h
 
 /// The layout a draw reads a texture in (RecordDraw's barriers move it there outside rendering)
 VkImageLayout TextureLayout(const CachedImage* img) {
@@ -4272,6 +4262,27 @@ void Executor::SetDynamicStateWhole(const Cp::RegisterFile& r, const GS::Graphic
     EmitDynamicState(ComputeDynamicState(r, st, indexed, DynamicInputs()));
 }
 
+void Executor::ResolveDiagCheck(const PushData& push) {
+    const DrawResolve& res = resolve_diag_out_;
+    bool same = res.vertex_error == 0 && res.vertices.size() == scratch_.vbind.size() &&
+                res.vertices.size() == scratch_.vattr.size() &&
+                res.push_viewport == std::array<float, 4>{push.xscale, push.xoffset, push.yscale, push.yoffset};
+    for (size_t i = 0; same && i < res.vertices.size(); ++i) {
+        VertexInputResolve built;
+        built.bind = scratch_.vbind[i];
+        built.attr = scratch_.vattr[i];
+        built.address = res.vertices[i].address; // (the guest range is not kept by RecordDraw)
+        built.size = res.vertices[i].size;
+        same = res.vertices[i] == built;
+    }
+    if (!same && stats_.resolve_mismatch++ < 8) {
+        SSPC_LOG(GPU, Error, "SSPC_DIAG_RESOLVE=verify: draw {}: the resolve differs ({} vertex inputs resolved, {} built; "
+                             "viewport transform {} {} {} {} resolved, {} {} {} {} built)",
+                 stats_.draws, res.vertices.size(), scratch_.vbind.size(), res.push_viewport[0], res.push_viewport[1],
+                 res.push_viewport[2], res.push_viewport[3], push.xscale, push.xoffset, push.yscale, push.yoffset);
+    }
+}
+
 DynamicStateInputs Executor::DynamicInputs() const {
     DynamicStateInputs in;
     in.max_viewport_width = ctx_.Caps().max_viewport_width;
@@ -5513,6 +5524,26 @@ void Executor::RecordDraw(const Cp::DrawDescriptor& d, const PreparedCommand& pc
     }
     stage(stats_.t_pipe);
     stream_pipe_ = prep.pipeline + 1;
+    if (resolve_diag_ < 0) {
+        char v[8] = {};
+        const DWORD n = GetEnvironmentVariableA("SSPC_DIAG_RESOLVE", v, sizeof(v));
+        resolve_diag_ = n == 1 && v[0] == '1' ? 1 : n == 6 && std::string_view(v) == "verify" ? 2 : 0;
+        if (resolve_diag_ != 0) {
+            SSPC_LOG(GPU, Warning, "DIAGNOSTIC: SSPC_DIAG_RESOLVE={} - each draw's resolve timed beside it{}", v,
+                     resolve_diag_ == 2 ? ", its vertex inputs compared" : "");
+        }
+    }
+    if (resolve_diag_ != 0) {
+        // (docs/superpowers/plans/2026-12-07-parallel-draw-resolve.md Task 3a: what would move to resolver threads)
+        const ResolveContext rc{std::max<u64>(ctx_.Caps().min_storage_buffer_alignment, 4),
+                                ctx_.Caps().max_viewport_width, ctx_.Caps().max_viewport_height,
+                                ctx_.Caps().custom_border_color};
+        const u64 r0 = __rdtsc();
+        ResolveDraw(regs, d, *st, vs.plan, &vs.module->result.reflection, has_ps ? &ps.plan : nullptr,
+                    has_ps ? &ps.module->result.reflection : nullptr, rc, resolve_diag_out_);
+        stats_.t_resolve += __rdtsc() - r0;
+        ++stats_.n_resolve;
+    }
     if (markers_) {
         // a new label at a new pipeline or a change of the target registers (before this draw's uploads and barriers:
         // they count to it)
@@ -5952,6 +5983,9 @@ void Executor::RecordDraw(const Cp::DrawDescriptor& d, const PreparedCommand& pc
         }
     }
 
+    if (resolve_diag_ == 2 && !batched) {
+        ResolveDiagCheck(push);
+    }
     stage(stats_.t_vertex);
     gb.Next(CpProfile::Sec::T2GbLayout);
     {

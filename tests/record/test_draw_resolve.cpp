@@ -4,7 +4,10 @@
 #include <cstdio>
 #include <cstring>
 
+#include "runtime/gpu/command_processor.h"
 #include "runtime/gpu/cp_registers.h"
+#include "runtime/gpu/shader/shader_resources.h"
+#include "runtime/gpu/vulkan/vk_formats.h"
 #include "runtime/gpu/shader/pipeline_state.h"
 #include "runtime/gpu/vulkan/vk_draw_resolve.h"
 
@@ -140,9 +143,127 @@ void DynamicValuesEqualIsFieldwise() {
     CHECK(!(a == b));
 }
 
+/// a stage plan: `buffers` guest buffers (and one flattened user data buffer), one image, one sampler, two vertices
+GS::ResourceBindingPlan Plan(u32 buffers) {
+    GS::ResourceBindingPlan p;
+    for (u32 i = 0; i < buffers; ++i) {
+        GS::BufferBinding b;
+        b.binding = i;
+        b.address = 0x10000 + i * 0x100;
+        b.size = 64;
+        b.written = i == 1;
+        p.buffers.push_back(b);
+    }
+    GS::BufferBinding flat;
+    flat.kind = GS::BufferKind::Flatbuf;
+    p.buffers.push_back(flat);
+    GS::ImageBinding im;
+    im.desc.raw = {1, 2, 3, 4, 5, 6, 7, 8};
+    im.depth = true;
+    p.images.push_back(im);
+    GS::SamplerBinding sm;
+    sm.desc.raw = {0x00000AAA, 0, 0x00500000, 0};
+    p.samplers.push_back(sm);
+    for (u32 i = 0; i < 2; ++i) {
+        GS::VertexBinding v;
+        v.attribute = i;
+        v.fetch.data_format = 13; // 32_32_32
+        v.fetch.num_format = 7;   // float
+        v.fetch.instance_data = i;
+        v.address = 0x20000 + i * 0x1000;
+        v.size = 0x400;
+        p.vertices.push_back(v);
+    }
+    return p;
+}
+
+ResolveContext Ctx() {
+    ResolveContext c{};
+    c.min_storage_buffer_alignment = 16;
+    c.max_viewport_width = 16384;
+    c.max_viewport_height = 16384;
+    return c;
+}
+
+void ResolveIsDeterministic() {
+    Gpu::Cp::RegisterFile r = Screen();
+    const GS::ResourceBindingPlan vs = Plan(2), ps = Plan(3);
+    Gpu::Cp::DrawDescriptor d{};
+    DrawResolve a, b;
+    ResolveDraw(r, d, {}, vs, nullptr, &ps, nullptr, Ctx(), a);
+    ResolveDraw(r, d, {}, vs, nullptr, &ps, nullptr, Ctx(), b);
+    CHECK(a == b);
+    CHECK(a.vs.buffers.size() == 2); // (the flattened user data is not a guest range)
+    CHECK(a.ps.buffers.size() == 3);
+    CHECK(a.vs.buffers[1].written);
+}
+
+void ResolveReusesCapacity() {
+    Gpu::Cp::RegisterFile r = Screen();
+    Gpu::Cp::DrawDescriptor d{};
+    DrawResolve out;
+    ResolveDraw(r, d, {}, Plan(8), nullptr, nullptr, nullptr, Ctx(), out);
+    ResolveDraw(r, d, {}, Plan(2), nullptr, nullptr, nullptr, Ctx(), out);
+    CHECK(out.vs.buffers.size() == 2);
+    CHECK(out.vs.buffers.capacity() >= 8);
+    CHECK(out.ps.buffers.empty());
+}
+
+void ResolveVertexDescriptions() {
+    Gpu::Cp::RegisterFile r = Screen();
+    r.WriteReg(kVgtInstanceStepRate0, 3);
+    Gpu::Cp::DrawDescriptor d{};
+    DrawResolve out;
+    ResolveDraw(r, d, {}, Plan(1), nullptr, nullptr, nullptr, Ctx(), out);
+    CHECK(out.vertex_error == 0);
+    CHECK(out.vertices.size() == 2);
+    CHECK(out.vertices[0].attr.format == SurfaceFormat(13, 7));
+    CHECK(out.vertices[0].attr.format != VK_FORMAT_UNDEFINED);
+    CHECK(out.vertices[0].attr.location == 0 && out.vertices[1].attr.location == 1);
+    CHECK(out.vertices[0].bind.inputRate == VK_VERTEX_INPUT_RATE_VERTEX && out.vertices[0].bind.divisor == 1);
+    CHECK(out.vertices[1].bind.inputRate == VK_VERTEX_INPUT_RATE_INSTANCE && out.vertices[1].bind.divisor == 3);
+    CHECK(out.vertices[1].address == 0x21000 && out.vertices[1].size == 0x400);
+}
+
+void ResolveIndexRange() {
+    Gpu::Cp::RegisterFile r = Screen();
+    Gpu::Cp::DrawDescriptor d{};
+    d.indexed = true;
+    d.index_type = 1; // 32-bit
+    d.index_base = 0x40000;
+    d.index_offset = 4;
+    d.index_count = 300;
+    d.max_index_size = 200;
+    DrawResolve out;
+    ResolveDraw(r, d, {}, Plan(1), nullptr, nullptr, nullptr, Ctx(), out);
+    CHECK(out.index_address == 0x40010);
+    CHECK(out.index_size == 800); // min(count, max size) indices of 4 bytes
+}
+
+void ResolveSamplerAndTexture() {
+    Gpu::Cp::RegisterFile r = Screen();
+    Gpu::Cp::DrawDescriptor d{};
+    const GS::ResourceBindingPlan vs = Plan(1);
+    DrawResolve out;
+    ResolveDraw(r, d, {}, vs, nullptr, nullptr, nullptr, Ctx(), out);
+    SamplerCaps caps;
+    caps.anisotropy = true;
+    caps.max_anisotropy = 16.0f;
+    caps.max_lod_bias = 15.0f;
+    CHECK(out.vs.samplers.size() == 1);
+    CHECK(out.vs.samplers[0] == BuildSamplerParams(vs.samplers[0].desc, false, caps));
+    CHECK(out.vs.tex_flags.size() == 1 && out.vs.tex_flags[0] == 1); // depth
+    CHECK(out.vs.tex_memo_keys.size() == 1 && out.vs.tex_memo_keys[0] == TexMemoKey(vs.images[0].desc.raw, 1));
+}
+
 } // namespace
 
 int main() {
+    ResolveIsDeterministic();
+    ResolveReusesCapacity();
+    ResolveVertexDescriptions();
+    ResolveIndexRange();
+    ResolveSamplerAndTexture();
     DynamicViewportMinusWToW();
     DynamicScissorIntersection();
     DynamicMovieFitChangesOnlyViewport();

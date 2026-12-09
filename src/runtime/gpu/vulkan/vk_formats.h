@@ -145,6 +145,7 @@ struct SamplerParams {
     float max_lod = 0.0f;
     VkBorderColor border_color = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
     u32 border_color_index = 0;
+    bool operator==(const SamplerParams&) const = default;
 };
 /// `is_depth`: the shader samples with a depth comparison (compareEnable).
 SamplerParams BuildSamplerParams(const Gpu::Shader::SamplerDesc& sampler, bool is_depth, const SamplerCaps& caps);

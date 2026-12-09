@@ -1673,6 +1673,20 @@ void Backend::Loop() {
                      static_cast<double>(ring_->MirroredBytes() - rate_mirrored) / 1048576.0 / frames);
             rate_ring_waits = ring_->Waits();
             rate_mirrored = ring_->MirroredBytes();
+            if (s.spec_all != 0 || s.spec_shared_mismatch != 0) { // (SSPC_DIAG_SPEC)
+                static u64 prev_all = 0, prev_held[3] = {}, prev_mis = 0;
+                const double all = static_cast<double>(s.spec_all - prev_all);
+                const auto pct = [&](u32 k) {
+                    return all > 0 ? 100.0 * static_cast<double>(s.spec_held[k] - prev_held[k]) / all : 0.0;
+                };
+                SSPC_LOG(GPU, Info,
+                         "native backend: speculation per frame: all-resident classifications {:.0f}, would hold 4/16/64 "
+                         "draws ahead {:.0f}/{:.0f}/{:.0f} %, shared mismatches {}",
+                         all / frames, pct(0), pct(1), pct(2), s.spec_shared_mismatch - prev_mis);
+                prev_all = s.spec_all;
+                std::copy(std::begin(s.spec_held), std::end(s.spec_held), prev_held);
+                prev_mis = s.spec_shared_mismatch;
+            }
             if (GS::g_fine_timing || GS::g_fine_every != 0) { // (SSPC_GPU_TIMINGS=1 or sample[:N] only)
                 SSPC_LOG(GPU, Info,
                          "native backend: draw stages per frame (ms): pipeline {:.1f}, targets {:.1f}, vertex/index {:.1f}, "

@@ -101,4 +101,27 @@ struct DynamicStateValues {
 DynamicStateValues ComputeDynamicState(const Cp::RegisterFile& r, const GS::GraphicsPipelineState& st,
                                        bool indexed, const DynamicStateInputs& in);
 
+/// The buffer cache's residency generation at the last 64 draw starts (SSPC_DIAG_SPEC): would a classification made
+/// `k` draws ahead of its use still hold (no residency change since)?
+class SpecWindow {
+public:
+    static constexpr u32 kMaxBack = 64;
+    void Push(u64 gen) {
+        gens_[pushed_ % kRing] = gen;
+        ++pushed_;
+    }
+    /// the generation `draws_back` draws before the newest push equals `now` (false past the history kept)
+    bool HeldFor(u32 draws_back, u64 now) const {
+        if (draws_back > kMaxBack || draws_back >= pushed_) {
+            return false;
+        }
+        return gens_[(pushed_ - 1 - draws_back) % kRing] == now;
+    }
+
+private:
+    static constexpr u64 kRing = 128; // > kMaxBack
+    std::array<u64, kRing> gens_{};
+    u64 pushed_ = 0;
+};
+
 } // namespace SecondSon::Gpu::Vk

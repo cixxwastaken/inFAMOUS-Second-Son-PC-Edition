@@ -107,6 +107,14 @@ public:
     enum class Residency : u8 { None, Partial, All };
     /// How much of a range (up to the cached size) is valid in video memory: one pass. All: `out` set.
     Residency Classify(u64 addr, u64 size, Range& out);
+    /// Classify for another thread (the parallel resolve): no invalidation applied, nothing changed; `gen` is the
+    /// residency generation read before the blocks. The answer holds while ResidencyGen() still equals `gen` after
+    /// ApplyPending() on the recording thread.
+    Residency ClassifyShared(u64 addr, u64 size, Range& out, u64& gen) const;
+    /// bumped after every change of a block's valid pages or binding (and so by every applied invalidation)
+    u64 ResidencyGen() const { return residency_gen_.load(std::memory_order_acquire); }
+    /// the CPU writes reported so far applied to the block table (what Classify does first)
+    void ApplyPending() { ApplyInvalidations(); }
     /// P4.6 night: a small read-only range nothing of which is in video memory (the executor streams those - copies
     /// them into the stream ring each use) may be cached instead: it can be tracked, the budget has room and no CPU
     /// write hit its blocks recently (a block whose cached pages the CPU wrote waits 60 frames, then 120, ... before
@@ -244,7 +252,22 @@ private:
     struct Leaf {
         std::array<Block, 1ull << kLeafBits> blocks{};
     };
-    std::vector<std::unique_ptr<Leaf>> leaves_;
+    /// a leaf pointer resolvers read (ClassifyShared) while the recording thread makes new leaves: published with
+    /// release, never freed before the cache
+    struct LeafSlot {
+        std::atomic<Leaf*> p{nullptr};
+        std::unique_ptr<Leaf> owned;
+        LeafSlot() = default;
+        LeafSlot(LeafSlot&& o) noexcept : p(o.p.load(std::memory_order_relaxed)), owned(std::move(o.owned)) {}
+        Leaf* get() const { return p.load(std::memory_order_acquire); }
+        explicit operator bool() const { return get() != nullptr; }
+        Leaf* operator->() const { return get(); }
+        void Make() {
+            owned = std::make_unique<Leaf>();
+            p.store(owned.get(), std::memory_order_release);
+        }
+    };
+    std::vector<LeafSlot> leaves_; ///< sized once (the constructor), never resized
     Block* FindBlock(u64 b) {
         const u64 l = b >> kLeafBits;
         return l < leaves_.size() && leaves_[l] ? &leaves_[l]->blocks[b & kLeafMask] : nullptr;
@@ -252,10 +275,23 @@ private:
     Block& GetBlock(u64 b) {
         auto& leaf = leaves_[b >> kLeafBits];
         if (!leaf) {
-            leaf = std::make_unique<Leaf>();
+            leaf.Make();
         }
         return leaf->blocks[b & kLeafMask];
     }
+    /// residency (a block's valid pages or binding) changes: an atomic store, then the generation's bump
+    void StoreValid(Block& b, u16 v) {
+        std::atomic_ref<u16>(b.valid).store(v, std::memory_order_relaxed);
+        BumpResidency();
+    }
+    void StoreBound(Block& b, bool v) {
+        std::atomic_ref<bool>(b.bound).store(v, std::memory_order_relaxed);
+        BumpResidency();
+    }
+    void BumpResidency() { // (one writer: the recording thread)
+        residency_gen_.store(residency_gen_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+    }
+    std::atomic<u64> residency_gen_{1};
     void ApplyInvalidations();
     bool EnsureBound(u64 first_block, u64 last_block);
     bool Upload(u64 addr, u64 size, VkCommandBuffer cb, u64 seq);

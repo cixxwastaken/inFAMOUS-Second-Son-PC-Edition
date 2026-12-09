@@ -272,7 +272,7 @@ void BufferCache::ApplyInvalidations() {
                 }
                 const u16 keep = is_coarse && blk.pending_seq > completed_ ? static_cast<u16>(blk.gpu_pending & mask)
                                                                            : u16{0};
-                blk.valid &= static_cast<u16>(~(mask & ~keep));
+                StoreValid(blk, static_cast<u16>(blk.valid & ~(mask & ~keep)));
                 ++blk.version;
                 if (keep != 0) {
                     deferred_inval_.push_back({b, keep, blk.pending_seq});
@@ -322,7 +322,7 @@ bool BufferCache::EnsureBound(u64 first_block, u64 last_block) {
         chunk_used_ += bytes;
         stats_.resident_bytes += bytes;
         ++stats_.binds;
-        blk.bound = true;
+        StoreBound(blk, true);
     }
     return true;
 }
@@ -556,6 +556,35 @@ BufferCache::Residency BufferCache::Classify(u64 addr, u64 size, Range& out) {
     return any ? Residency::Partial : Residency::None;
 }
 
+BufferCache::Residency BufferCache::ClassifyShared(u64 addr, u64 size, Range& out, u64& gen) const {
+    gen = ResidencyGen(); // (first: a block change after it bumps the generation past `gen`)
+    if (!Ok() || size == 0 || size > kMaxCached || addr + size > space_) {
+        return Residency::None;
+    }
+    const u64 first_page = addr >> kPageBits, last_page = (addr + size - 1) >> kPageBits;
+    bool all = true, any = false;
+    for (u64 b = first_page / kPagesPerBlock; b <= last_page / kPagesPerBlock; ++b) {
+        const u64 l = b >> kLeafBits;
+        Leaf* leaf = l < leaves_.size() ? leaves_[l].get() : nullptr;
+        u16 v = 0;
+        if (leaf != nullptr) {
+            Block& blk = leaf->blocks[b & kLeafMask];
+            if (std::atomic_ref<bool>(blk.bound).load(std::memory_order_relaxed)) {
+                v = static_cast<u16>(std::atomic_ref<u16>(blk.valid).load(std::memory_order_relaxed) &
+                                     PageMask(b, first_page, last_page));
+            }
+        }
+        const u16 mask = PageMask(b, first_page, last_page);
+        all &= v == mask;
+        any |= v != 0;
+    }
+    if (all) {
+        out = {buffer_, addr, space_ - addr, true};
+        return Residency::All;
+    }
+    return any ? Residency::Partial : Residency::None;
+}
+
 bool BufferCache::Promotable(u64 addr, u64 size, u64 frame) {
     frame_ = std::max(frame_, frame);
     if (!Ok() || tracker_ == nullptr || size == 0 || size > kMaxCached || addr + size > space_ ||
@@ -747,7 +776,7 @@ bool BufferCache::Prepare(u64 addr, u64 size, bool write, VkCommandBuffer cb, u6
             }
         }
         blk.used |= mask;
-        blk.valid |= mask | missing;
+        StoreValid(blk, static_cast<u16>(blk.valid | mask | missing));
         while (missing != 0) {
             const u32 lo = static_cast<u32>(std::countr_zero(missing));
             u32 hi = lo;
@@ -794,7 +823,7 @@ bool BufferCache::Prepare(u64 addr, u64 size, bool write, VkCommandBuffer cb, u6
                 const u64 fp = b >> kPageBits, lp = (e - 1) >> kPageBits;
                 for (u64 blk_i = fp / kPagesPerBlock; blk_i <= lp / kPagesPerBlock; ++blk_i) {
                     if (Block* blk = FindBlock(blk_i)) {
-                        blk->valid &= static_cast<u16>(~PageMask(blk_i, fp, lp));
+                        StoreValid(*blk, static_cast<u16>(blk->valid & ~PageMask(blk_i, fp, lp)));
                         ++blk->version;
                     }
                 }
@@ -1059,7 +1088,7 @@ void BufferCache::Collect(u64 completed) {
             if (d.seq > completed_) {
                 return false;
             }
-            blk->valid &= static_cast<u16>(~d.mask);
+            StoreValid(*blk, static_cast<u16>(blk->valid & ~d.mask));
             ++blk->version;
             ++valid_gen_;
             return true;
@@ -1509,8 +1538,8 @@ bool BufferCache::SubmitBinds(VkSemaphore& wait, u64& wait_value) {
         // batch's commands that use them read zeros / drop writes (review MEDIUM 4; an error is reported below)
         for (const VkSparseMemoryBind& bind : pending_binds_) {
             if (Block* blk = FindBlock(bind.resourceOffset >> kBlockBits)) {
-                blk->bound = false;
-                blk->valid = 0;
+                StoreBound(*blk, false);
+                StoreValid(*blk, 0);
                 ++blk->version;
                 stats_.resident_bytes -= std::min<u64>(stats_.resident_bytes, bind.size);
             }

@@ -140,9 +140,40 @@ void DynamicValuesEqualIsFieldwise() {
     CHECK(!(a == b));
 }
 
+void SpecWindowHoldsWhenUnchanged() {
+    SpecWindow w;
+    for (int i = 0; i < 20; ++i) {
+        w.Push(7);
+    }
+    CHECK(w.HeldFor(16, 7));
+    CHECK(!w.HeldFor(16, 8));
+}
+
+void SpecWindowShortHistoryDoesNotHold() {
+    SpecWindow w;
+    for (int i = 0; i < 3; ++i) {
+        w.Push(7);
+    }
+    CHECK(!w.HeldFor(4, 7));
+}
+
+void SpecWindowWraps() {
+    SpecWindow w;
+    for (u64 g = 1; g <= 100; ++g) {
+        w.Push(g);
+    }
+    CHECK(!w.HeldFor(1, 100));
+    CHECK(w.HeldFor(1, 99));
+    CHECK(w.HeldFor(64, 36));
+    CHECK(!w.HeldFor(65, 35));
+}
+
 } // namespace
 
 int main() {
+    SpecWindowHoldsWhenUnchanged();
+    SpecWindowShortHistoryDoesNotHold();
+    SpecWindowWraps();
     DynamicViewportMinusWToW();
     DynamicScissorIntersection();
     DynamicMovieFitChangesOnlyViewport();
